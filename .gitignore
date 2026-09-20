@@ -1,0 +1,28 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Environment variables
+.env
+
+# Local Dagster instance data (only relevant if dagster.yaml is ever pointed at this
+# directory outside Docker, e.g. `dagster dev` run directly on the host; the Docker
+# Compose setup redirects these to ./data/dagster instead)
+orchestration/dagster_home/storage/
+orchestration/dagster_home/logs/
+orchestration/dagster_home/history/
+orchestration/dagster_home/compute_logs/
+
+# Docker Compose bind-mounted data (Postgres + Dagster runtime state) - the
+# folders themselves are tracked via .gitkeep, but their contents are not.
+data/postgres/*
+data/dagster/*
+!data/postgres/.gitkeep
+!data/dagster/.gitkeep

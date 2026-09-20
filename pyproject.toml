@@ -1,0 +1,26 @@
+[project]
+name = "mpwi-ai-1-1"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Maciej Szczepański", email = "maciej@mszczepanski.pl" }
+]
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+mpwi-ai-1-1 = "mpwi_ai_1_1:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+orchestration = [
+    "dagster>=1.13.23",
+    "dagster-graphql>=1.13.23",
+    "dagster-postgres>=0.29.23",
+    "dagster-webserver>=1.13.23",
+    "psycopg2-binary>=2.9.13",
+]

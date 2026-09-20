@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DAGSTER_PG_USERNAME}
+      POSTGRES_PASSWORD: ${DAGSTER_PG_PASSWORD}
+      POSTGRES_DB: ${DAGSTER_PG_DB}
+    volumes:
+      - ./data/postgres/pgdata:/var/lib/postgresql/data
+    ports:
+      - "5455:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${DAGSTER_PG_USERNAME} -d ${DAGSTER_PG_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  orchestration-code:
+    build:
+      context: .
+      dockerfile: orchestration/docker/code-server.Dockerfile
+    restart: unless-stopped
+    environment:
+      DAGSTER_PG_HOST: postgres
+      DAGSTER_PG_PORT: "5432"
+      DAGSTER_PG_USERNAME: ${DAGSTER_PG_USERNAME}
+      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD}
+      DAGSTER_PG_DB: ${DAGSTER_PG_DB}
+    volumes:
+      - ./data/dagster:/dagster_data
+    expose:
+      - "4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dagster-webserver:
+    build:
+      context: .
+      dockerfile: orchestration/docker/dagster.Dockerfile
+    command: [ "dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", "/app/orchestration/workspace.yaml" ]
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DAGSTER_PG_HOST: postgres
+      DAGSTER_PG_PORT: "5432"
+      DAGSTER_PG_USERNAME: ${DAGSTER_PG_USERNAME}
+      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD}
+      DAGSTER_PG_DB: ${DAGSTER_PG_DB}
+    volumes:
+      - ./data/dagster:/dagster_data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      orchestration-code:
+        condition: service_healthy
+
+  dagster-daemon:
+    build:
+      context: .
+      dockerfile: orchestration/docker/dagster.Dockerfile
+    command: [ "dagster-daemon", "run", "-w", "/app/orchestration/workspace.yaml" ]
+    restart: unless-stopped
+    environment:
+      DAGSTER_PG_HOST: postgres
+      DAGSTER_PG_PORT: "5432"
+      DAGSTER_PG_USERNAME: ${DAGSTER_PG_USERNAME}
+      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD}
+      DAGSTER_PG_DB: ${DAGSTER_PG_DB}
+    volumes:
+      - ./data/dagster:/dagster_data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      orchestration-code:
+        condition: service_healthy
