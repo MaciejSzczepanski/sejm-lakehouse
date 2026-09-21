@@ -1,0 +1,245 @@
+"""create the initial raw schema and tables
+
+The tables mirror the schemas produced by the ingestion assets. Nested API
+fields are stored as JSONB, and bookkeeping columns are added for the
+orchestration layer.
+
+Revision ID: 0001
+Revises:
+Create Date: 2026-08-15
+
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+# revision identifiers, used by Alembic.
+revision: str = "0001"
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.execute("CREATE SCHEMA IF NOT EXISTS raw")
+
+    op.create_table(
+        "deputies",
+        sa.Column(
+            "deputy_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+        ),
+        sa.Column("accusative_name", sa.Text()),
+        sa.Column("active", sa.Boolean()),
+        sa.Column("birth_date", sa.Text()),
+        sa.Column("birth_location", sa.Text()),
+        sa.Column("club", sa.Text()),
+        sa.Column("district_name", sa.Text()),
+        sa.Column("district_num", sa.BigInteger()),
+        sa.Column("education_level", sa.Text()),
+        sa.Column("email", sa.Text()),
+        sa.Column("first_last_name", sa.Text()),
+        sa.Column("first_name", sa.Text()),
+        sa.Column("genitive_name", sa.Text()),
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("last_first_name", sa.Text()),
+        sa.Column("last_name", sa.Text()),
+        sa.Column("number_of_votes", sa.BigInteger()),
+        sa.Column("profession", sa.Text()),
+        sa.Column("second_name", sa.Text()),
+        sa.Column("voivodeship", sa.Text()),
+        sa.Column("inactive_cause", sa.Text()),
+        sa.Column("waiver_desc", sa.Text()),
+        sa.Column("_loaded_at", sa.Date(), nullable=False),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_deputies_partition_key",
+        "deputies",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index("ix_raw_deputies_id_term", "deputies", ["id", "term"], schema="raw")
+
+    op.create_table(
+        "sittings",
+        sa.Column(
+            "sitting_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+        ),
+        sa.Column("dates", postgresql.JSONB()),
+        sa.Column("number", sa.BigInteger()),
+        sa.Column("current", sa.Boolean()),
+        sa.Column("title", sa.Text()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_sittings_partition_key",
+        "sittings",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "sitting_days",
+        sa.Column(
+            "sitting_day_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+        ),
+        sa.Column("dates", sa.Date()),
+        sa.Column("number", sa.BigInteger()),
+        sa.Column("current", sa.Boolean()),
+        sa.Column("partition_key", sa.Text(), nullable=False),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_sitting_days_partition_key",
+        "sitting_days",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_sitting_days_sitting_key",
+        "sitting_days",
+        ["partition_key"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "statements",
+        sa.Column(
+            "statement_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+        ),
+        sa.Column("date", sa.Date()),
+        sa.Column("proceeding_num", sa.Integer()),
+        sa.Column("end_date_time", sa.DateTime(timezone=False)),
+        sa.Column("function", sa.Text()),
+        sa.Column("member_i_d", sa.BigInteger()),
+        sa.Column("name", sa.Text()),
+        sa.Column("num", sa.BigInteger()),
+        sa.Column("rapporteur", sa.Boolean()),
+        sa.Column("secretary", sa.Boolean()),
+        sa.Column("start_date_time", sa.DateTime(timezone=False)),
+        sa.Column("unspoken", sa.Boolean()),
+        sa.Column("term", sa.Integer()),
+        sa.Column("link", sa.Text()),
+        sa.Column("text_raw", sa.Text()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=False), nullable=False),
+        sa.Column("sitting", sa.BigInteger()),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_statements_partition_key",
+        "statements",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_statements_term_sitting_num",
+        "statements",
+        ["term", "sitting", "num"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "voting_day",
+        sa.Column(
+            "voting_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+        ),
+        sa.Column("abstain", sa.BigInteger()),
+        sa.Column("against_all", sa.BigInteger()),
+        sa.Column("date", sa.DateTime(timezone=False)),
+        sa.Column("description", sa.Text()),
+        sa.Column("kind", sa.Text()),
+        sa.Column("links", postgresql.JSONB()),
+        sa.Column("majority_type", sa.Text()),
+        sa.Column("majority_votes", sa.BigInteger()),
+        sa.Column("no", sa.BigInteger()),
+        sa.Column("not_participating", sa.BigInteger()),
+        sa.Column("present", sa.BigInteger()),
+        sa.Column("sitting", sa.BigInteger()),
+        sa.Column("sitting_day", sa.BigInteger()),
+        sa.Column("term", sa.BigInteger()),
+        sa.Column("title", sa.Text()),
+        sa.Column("topic", sa.Text()),
+        sa.Column("total_voted", sa.BigInteger()),
+        sa.Column("votes", postgresql.JSONB()),
+        sa.Column("voting_number", sa.BigInteger()),
+        sa.Column("voting_options", postgresql.JSONB()),
+        sa.Column("yes", sa.BigInteger()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_voting_day_partition_key",
+        "voting_day",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_voting_day_term_sitting_num",
+        "voting_day",
+        ["term", "sitting", "voting_number"],
+        schema="raw",
+    )
+
+    for table_name, raw_id_column in (
+        ("interpellations", "interpellation_raw_id"),
+        ("written_questions", "written_question_raw_id"),
+    ):
+        op.create_table(
+            table_name,
+            sa.Column(
+                raw_id_column,
+                sa.BigInteger(),
+                primary_key=True,
+                autoincrement=True,
+            ),
+            sa.Column("num", sa.BigInteger()),
+            sa.Column("term", sa.BigInteger()),
+            sa.Column("title", sa.Text()),
+            sa.Column("receipt_date", sa.Date()),
+            sa.Column("sent_date", sa.Date()),
+            sa.Column("last_modified", sa.DateTime(timezone=False)),
+            sa.Column("answer_delayed_days", sa.BigInteger()),
+            sa.Column("from", postgresql.JSONB()),
+            sa.Column("to", postgresql.JSONB()),
+            sa.Column("links", postgresql.JSONB()),
+            sa.Column("recipient_details", postgresql.JSONB()),
+            sa.Column("replies", postgresql.JSONB()),
+            sa.Column("text_raw", sa.Text()),
+            sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("_dagster_partition_key", sa.Text()),
+            schema="raw",
+        )
+        op.create_index(
+            f"ix_raw_{table_name}_partition_key",
+            table_name,
+            ["_dagster_partition_key"],
+            schema="raw",
+        )
+        op.create_index(
+            f"ix_raw_{table_name}_term_num",
+            table_name,
+            ["term", "num"],
+            schema="raw",
+        )
+
+
+def downgrade() -> None:
+    op.drop_table("written_questions", schema="raw")
+    op.drop_table("interpellations", schema="raw")
+    op.drop_table("voting_day", schema="raw")
+    op.drop_table("statements", schema="raw")
+    op.drop_table("sitting_days", schema="raw")
+    op.drop_table("sittings", schema="raw")
+    op.drop_table("deputies", schema="raw")
+    op.execute("DROP SCHEMA IF EXISTS raw CASCADE")
