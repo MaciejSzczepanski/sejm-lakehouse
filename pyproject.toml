@@ -10,6 +10,7 @@ requires-python = ">=3.14"
 dependencies = [
     "duckdb>=1.5.5",
     "httpx>=0.28.1",
+    "pendulum>=3.2.0",
     "polars>=1.44.2",
     "pyarrow>=25.0.1",
     "ratelimit>=2.2.1",
@@ -24,6 +25,10 @@ requires = ["uv_build>=0.12.1,<0.13.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+dev = [
+    "ruff>=0.16.8",
+    "jupyter>=1.1.1",
+]
 orchestration = [
     "dagster>=1.13.23",
     "dagster-graphql>=1.13.23",
