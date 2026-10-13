@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import dagster as dg
 
@@ -8,7 +7,7 @@ from orchestration.assets.sejm.partitions import (
     written_question_day_partition,
 )
 from orchestration.resources import SejmApiResource
-from sejm.ingestion.core import CURRENT_TERM
+from sejm.ingestion.config import CURRENT_TERM, WARSAW_TZ
 from sejm.ingestion.inquiry import (
     InquiryKind,
     fetch_inquiry_day,
@@ -16,8 +15,6 @@ from sejm.ingestion.inquiry import (
     list_inquiry_sent_dates,
 )
 from utils.keys import parse_term_date_key
-
-WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 # kind -> the dynamic partition set ("term_date" keys) that tracks its known sent-dates.
 _PARTITION_SET_BY_KIND: dict[InquiryKind, str] = {

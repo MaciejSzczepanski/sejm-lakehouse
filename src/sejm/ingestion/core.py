@@ -1,8 +1,8 @@
 import logging
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import polars as pl
+from config import CURRENT_TERM, WARSAW_TZ
 
 from sejm.ingestion.client import SejmApiClient
 from utils.polars_schema import align_to_schema
@@ -10,8 +10,6 @@ from utils.polars_schema import align_to_schema
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
-WARSAW_TZ = ZoneInfo("Europe/Warsaw")
-CURRENT_TERM = 10
 deputies_schema = pl.Schema(
     [
         ("accusativeName", pl.String),
