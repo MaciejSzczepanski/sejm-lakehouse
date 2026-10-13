@@ -52,7 +52,8 @@ def api_wait_strategy(retry_state: RetryCallState) -> float:
     - Uses exponential backoff (3^attempt) for proxy or connection errors, capped at 60s.
     - Defaults to a 10-second wait for other retryable exceptions.
     """
-    assert retry_state.outcome is not None
+    if retry_state.outcome is None:
+        return 10.0
     exc = retry_state.outcome.exception()
     attempt = retry_state.attempt_number
 
