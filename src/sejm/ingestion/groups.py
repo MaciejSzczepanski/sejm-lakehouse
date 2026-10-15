@@ -1,0 +1,49 @@
+"""Fetching bilateral groups and teams"""
+
+import polars as pl
+from polars import Boolean, Int32, Int64, String, Struct
+
+from sejm.ingestion.client import SejmApiClient
+from utils.polars_schema import align_to_schema
+
+schema_bilateral_groups = pl.Schema(
+    {"appointmentDate": String, "engName": String, "id": Int64, "name": String}
+)
+
+schema_bilateral_group_details = pl.Schema(
+    {
+        "appointmentDate": String,
+        "engName": String,
+        "id": Int32,
+        "members": Struct(
+            {
+                "club": String,
+                "id": String,
+                "membershipStart": String,
+                "name": String,
+                "senator": Boolean,
+                "type": String,
+            }
+        ),
+        "name": String,
+    }
+)
+
+
+def get_bilateral_groups(client: SejmApiClient, term: int) -> pl.DataFrame:
+    response = client.fetch_data(endpoint="bilateralGroups", term=term)
+    response.raise_for_status()
+    bilateral_groups = align_to_schema(response.json(), schema_bilateral_groups)
+    return bilateral_groups
+
+
+def get_bilateral_group_details(
+    client: SejmApiClient, groupd_id: int, term: int
+) -> pl.DataFrame:
+    endpoint = f"bilateralGroups/{groupd_id}"
+    response = client.fetch_data(endpoint=endpoint, term=term)
+    response.raise_for_status()
+    bilateral_group_details = align_to_schema(
+        response.json(), schema_bilateral_groups
+    )
+    return bilateral_group_details
