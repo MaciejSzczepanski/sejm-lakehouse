@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "curl-cffi>=0.16.3",
     "dagster>=1.13.23",
     "duckdb>=1.5.5",
     "httpx>=0.28.1",
