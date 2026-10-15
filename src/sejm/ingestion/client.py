@@ -57,7 +57,10 @@ def api_wait_strategy(retry_state: RetryCallState) -> float:
     exc = retry_state.outcome.exception()
     attempt = retry_state.attempt_number
 
-    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+    if (
+        isinstance(exc, httpx.HTTPStatusError)
+        and exc.response.status_code == 429
+    ):
         retry_after = exc.response.headers.get("Retry-After")
         return float(retry_after) if retry_after else 60.0
 
@@ -127,7 +130,9 @@ class SejmApiClient:
         `endpoint` may also be a full relative path (e.g. an already term-prefixed
         transcript link) - passing term=None leaves it untouched.
         """
-        return self.get(self._build_url(self.base_url, endpoint, term), **kwargs)
+        return self.get(
+            self._build_url(self.base_url, endpoint, term), **kwargs
+        )
 
     def close(self) -> None:
         self._client.close()
