@@ -2,9 +2,9 @@ import logging
 from datetime import datetime
 
 import polars as pl
-from config import CURRENT_TERM, WARSAW_TZ
 
 from sejm.ingestion.client import SejmApiClient
+from sejm.ingestion.config import CURRENT_TERM, WARSAW_TZ
 from utils.polars_schema import align_to_schema
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,9 @@ deputies_schema = pl.Schema(
 )
 
 
-def fetch_deputies(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFrame:
+def fetch_deputies(
+    client: SejmApiClient, term: int = CURRENT_TERM
+) -> pl.DataFrame:
     """Fetches snapshot of deputies basic info. The API has no historical query - this is
     always the latest state. (The source asset restricted this to only run for "today" via
     partition-key validation; that's a scheduling concern, not a data-shape one, so it's
@@ -56,10 +58,14 @@ def fetch_deputies(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFr
     return align_to_schema(df, deputies_schema)
 
 
-def fetch_sittings(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFrame:
+def fetch_sittings(
+    client: SejmApiClient, term: int = CURRENT_TERM
+) -> pl.DataFrame:
     """Raw data about proceedings"""
     data = client.fetch_data(f"term{term}/proceedings")
-    return pl.DataFrame(data.json()).select("dates", "number", "current", "title")
+    return pl.DataFrame(data.json()).select(
+        "dates", "number", "current", "title"
+    )
 
 
 def extract_sitting_days(sittings: pl.DataFrame, term: int) -> pl.DataFrame:
@@ -73,7 +79,9 @@ def extract_sitting_days(sittings: pl.DataFrame, term: int) -> pl.DataFrame:
         .with_columns(pl.col("dates").str.to_date())
     )
 
-    return days.filter(pl.col("dates") <= datetime.now(tz=WARSAW_TZ)).with_columns(
+    return days.filter(
+        pl.col("dates") <= datetime.now(tz=WARSAW_TZ)
+    ).with_columns(
         partition_key=pl.concat_str(
             [pl.lit(str(term)), pl.col("number"), pl.col("dates")],
             separator="_",

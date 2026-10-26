@@ -10,7 +10,11 @@ from orchestration.assets.sejm.partitions import (
     term_partition,
 )
 from orchestration.resources import SejmApiResource
-from sejm.ingestion.core import extract_sitting_days, fetch_deputies, fetch_sittings
+from sejm.ingestion.core import (
+    extract_sitting_days,
+    fetch_deputies,
+    fetch_sittings,
+)
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
