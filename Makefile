@@ -1,0 +1,117 @@
+# Stack, alembic migrations and database dumps. `make` (or `make help`) lists the targets.
+# Every target reads its configuration from ENV_FILE, e.g. `make up ENV_FILE=.env.prod`.
+
+ENV_FILE ?= .env.dev
+COMPOSE  := ENV_FILE=$(ENV_FILE) docker compose --env-file $(ENV_FILE)
+ALEMBIC  := $(COMPOSE) run --rm migrate alembic -c src/sejm/db/alembic.ini
+
+DATABASES        := warehouse dagster
+DAGSTER_SERVICES := dagster-webserver dagster-daemon orchestration-code
+BACKUP_DIR       ?= backups
+DB               ?= all
+REV              ?=
+space            := $(subst ,, )
+# Maps DB=warehouse|dagster onto the WAREHOUSE_PG_*/DAGSTER_PG_* variables of the env file.
+DB_PREFIX         = $(shell echo $(DB) | tr a-z A-Z)_PG
+
+.DEFAULT_GOAL := help
+.PHONY: help env-check up down build logs ps \
+        db-bootstrap db-upgrade db-downgrade db-revision db-current db-history \
+        db-dump db-restore psql _require-single-db
+
+##@ General
+
+help: ## Show this help: targets, variables and examples
+	@printf "\nUsage: make \033[36m<target>\033[0m [VAR=value ...]\n"
+	@awk 'BEGIN {FS = ":.*## "} \
+		/^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)} \
+		/^[a-z][a-zA-Z_-]*:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@printf "\n\033[1mVariables\033[0m\n"
+	@printf "  \033[33m%-14s\033[0m %s\n" \
+		"ENV_FILE" "env file with the configuration (current: $(ENV_FILE))" \
+		"DB" "database: $(subst $(space),|,$(DATABASES)); db-dump also takes all (default)" \
+		"REV" "alembic revision: head, -1, base, <id> (db-upgrade defaults to head)" \
+		"MSG" "message for db-revision" \
+		"FILE" "dump file for db-restore" \
+		"BACKUP_DIR" "where db-dump writes (current: $(BACKUP_DIR))" \
+		"SERVICE" "single service for logs"
+	@printf "\n\033[1mExamples\033[0m\n"
+	@printf "  %s\n" \
+		"make up" \
+		"make db-downgrade REV=-1" \
+		"make db-revision MSG=\"add votes table\"" \
+		"make db-dump DB=warehouse" \
+		"make db-restore DB=warehouse FILE=backups/warehouse_20261026_120000.dump" \
+		"make psql DB=dagster" \
+		"make logs SERVICE=migrate"
+	@echo
+
+env-check:
+	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) missing - cp .env.example $(ENV_FILE)"; exit 1; }
+
+##@ Stack
+
+up: env-check ## Build and start the stack (runs alembic upgrade head first)
+	$(COMPOSE) up -d --build
+
+down: env-check ## Stop and remove the containers
+	$(COMPOSE) down
+
+build: env-check ## Build the images
+	$(COMPOSE) build
+
+logs: env-check ## Follow logs (SERVICE=<name> for one service)
+	$(COMPOSE) logs -f $(SERVICE)
+
+ps: env-check ## Container status
+	$(COMPOSE) ps -a
+
+##@ Migrations (warehouse database)
+
+db-bootstrap: env-check ## Create missing roles/databases on an existing data volume
+	$(COMPOSE) exec postgres bash /docker-entrypoint-initdb.d/10-create-databases.sh
+
+db-upgrade: env-check ## alembic upgrade (REV=head by default)
+	$(ALEMBIC) upgrade $(or $(REV),head)
+
+db-downgrade: env-check ## alembic downgrade REV=<-1|revision|base> (REV is required)
+	@test -n "$(REV)" || { echo "REV is required, e.g. make db-downgrade REV=-1"; exit 1; }
+	$(ALEMBIC) downgrade $(REV)
+
+db-revision: env-check ## New empty migration: MSG="describe the change"
+	@test -n "$(MSG)" || { echo 'MSG is required, e.g. make db-revision MSG="add votes table"'; exit 1; }
+	$(COMPOSE) run --rm --user $$(id -u):$$(id -g) migrate \
+		alembic -c src/sejm/db/alembic.ini revision -m "$(MSG)"
+
+db-current: env-check ## Current alembic revision
+	$(ALEMBIC) current
+
+db-history: env-check ## Alembic revision history
+	$(ALEMBIC) history --verbose
+
+##@ Dumps
+
+_require-single-db:
+	@case "$(DB)" in warehouse|dagster) ;; \
+		*) echo "DB must be one of: $(DATABASES) (got '$(DB)')"; exit 1;; esac
+
+ifeq ($(DB),all)
+db-dump: env-check ## Dump to BACKUP_DIR (DB=all|warehouse|dagster, default all)
+	@for db in $(DATABASES); do $(MAKE) --no-print-directory db-dump DB=$$db || exit 1; done
+else
+db-dump: env-check _require-single-db
+	@mkdir -p $(BACKUP_DIR)
+	@file=$(BACKUP_DIR)/$(DB)_$$(date +%Y%m%d_%H%M%S).dump; \
+	$(COMPOSE) exec -T postgres sh -c 'pg_dump -U "$$POSTGRES_USER" -Fc -d "$$$(DB_PREFIX)_DB"' > $$file \
+		&& echo "$(DB) -> $$file" || { rm -f $$file; exit 1; }
+endif
+
+db-restore: env-check _require-single-db ## Restore DB=warehouse|dagster FILE=<dump> (stops Dagster meanwhile)
+	@test -f "$(FILE)" || { echo "FILE=<path to .dump> is required"; exit 1; }
+	$(COMPOSE) stop $(DAGSTER_SERVICES)
+	$(COMPOSE) exec -T postgres sh -c 'pg_restore -U "$$POSTGRES_USER" --clean --if-exists \
+		--no-owner --role="$$$(DB_PREFIX)_USERNAME" -d "$$$(DB_PREFIX)_DB"' < $(FILE); \
+	status=$$?; $(COMPOSE) start $(DAGSTER_SERVICES); exit $$status
+
+psql: env-check _require-single-db ## Interactive psql: DB=warehouse|dagster
+	$(COMPOSE) exec postgres sh -c 'psql -U "$$$(DB_PREFIX)_USERNAME" -d "$$$(DB_PREFIX)_DB"'

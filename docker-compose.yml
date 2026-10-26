@@ -1,56 +1,88 @@
+# All configuration comes from ${ENV_FILE} (default .env.dev); run through `make`, which
+# passes the same file to --env-file so ${...} interpolation below sees it too.
+
+# Inside the compose network every service reaches Postgres as postgres:5432; the
+# *_HOST/*_PORT values in the env file are for host-side tooling (localhost:PG_HOST_PORT).
+x-pg-in-network: &pg-in-network
+  DAGSTER_PG_HOST: postgres
+  DAGSTER_PG_PORT: "5432"
+  WAREHOUSE_PG_HOST: postgres
+  WAREHOUSE_PG_PORT: "5432"
+
+x-env-file: &env-file
+  - ${ENV_FILE:-.env.dev}
+
+x-dagster-base: &dagster-base
+  restart: unless-stopped
+  env_file: *env-file
+  environment: *pg-in-network
+  volumes:
+    - ./data/dagster:/dagster_data
+
 services:
   postgres:
     image: postgres:17
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${DAGSTER_PG_USERNAME}
-      POSTGRES_PASSWORD: ${DAGSTER_PG_PASSWORD}
-      POSTGRES_DB: ${DAGSTER_PG_DB}
+    # POSTGRES_USER/POSTGRES_PASSWORD (superuser) plus the DAGSTER_PG_*/WAREHOUSE_PG_* role and
+    # database names the init script needs.
+    env_file: *env-file
     volumes:
       - ./data/postgres/pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
     ports:
-      - "5455:5432"
+      - "${PG_HOST_PORT:-5455}:5432"
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${DAGSTER_PG_USERNAME} -d ${DAGSTER_PG_DB}" ]
+      # Over TCP: during initdb the temporary server listens on the socket only, so a
+      # socket check could report "ready" before the init scripts have finished.
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\"" ]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  orchestration-code:
+  # One-shot: brings the warehouse database to alembic head. orchestration-code waits for it to
+  # exit successfully, so the stack never runs against an unmigrated schema.
+  migrate:
+    <<: *dagster-base
     build:
       context: .
       dockerfile: orchestration/docker/code-server.Dockerfile
-    restart: unless-stopped
+    restart: "no"
     environment:
-      DAGSTER_PG_HOST: postgres
-      DAGSTER_PG_PORT: "5432"
-      DAGSTER_PG_USERNAME: ${DAGSTER_PG_USERNAME}
-      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD}
-      DAGSTER_PG_DB: ${DAGSTER_PG_DB}
+      <<: *pg-in-network
+      # src/ is bind-mounted from the host; don't leave root-owned __pycache__ there.
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: [ "alembic", "-c", "src/sejm/db/alembic.ini", "upgrade", "head" ]
+    healthcheck:
+      disable: true
     volumes:
-      - ./data/dagster:/dagster_data
+      # Host src/ so `make db-revision` writes new revisions to the working tree and
+      # fresh migrations run without rebuilding the image.
+      - ./src:/app/src
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orchestration-code:
+    <<: *dagster-base
+    build:
+      context: .
+      dockerfile: orchestration/docker/code-server.Dockerfile
     expose:
       - "4000"
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   dagster-webserver:
+    <<: *dagster-base
     build:
       context: .
       dockerfile: orchestration/docker/dagster.Dockerfile
     command: [ "dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", "/app/orchestration/workspace.yaml" ]
-    restart: unless-stopped
     ports:
       - "3000:3000"
-    environment:
-      DAGSTER_PG_HOST: postgres
-      DAGSTER_PG_PORT: "5432"
-      DAGSTER_PG_USERNAME: ${DAGSTER_PG_USERNAME}
-      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD}
-      DAGSTER_PG_DB: ${DAGSTER_PG_DB}
-    volumes:
-      - ./data/dagster:/dagster_data
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,19 +90,11 @@ services:
         condition: service_healthy
 
   dagster-daemon:
+    <<: *dagster-base
     build:
       context: .
       dockerfile: orchestration/docker/dagster.Dockerfile
     command: [ "dagster-daemon", "run", "-w", "/app/orchestration/workspace.yaml" ]
-    restart: unless-stopped
-    environment:
-      DAGSTER_PG_HOST: postgres
-      DAGSTER_PG_PORT: "5432"
-      DAGSTER_PG_USERNAME: ${DAGSTER_PG_USERNAME}
-      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD}
-      DAGSTER_PG_DB: ${DAGSTER_PG_DB}
-    volumes:
-      - ./data/dagster:/dagster_data
     depends_on:
       postgres:
         condition: service_healthy

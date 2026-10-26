@@ -8,13 +8,49 @@
 ## Uruchomienie (Dagster + Postgres w Dockerze)
 
 ```bash
-cp .env.example .env   # i ustaw prawdziwe hasło DAGSTER_PG_PASSWORD
-docker compose up --build
+cp .env.example .env.dev   # i ustaw prawdziwe hasła (bez znaku `$` - compose go interpoluje)
+make up                    # build + start; migracje alembic wykonują się automatycznie
+make help                  # cele, zmienne i przykłady
 ```
+
+Cała konfiguracja pochodzi z `.env.dev`. Inny plik można wskazać przez `make <cel> ENV_FILE=.env.prod`.
 
 UI Dagstera będzie dostępne pod adresem [http://localhost:3000](http://localhost:3000).
 
-Architektura: `postgres` (run/event-log/schedule storage) + `orchestration-code` (serwer gRPC serwujący kod z `orchestration/`) + `dagster-webserver` + `dagster-daemon`.
+Architektura:
+- `postgres`: jeden silnik i dwie bazy, każda z własną rolą:
+  - `dagster` (run/event-log/schedule storage),
+  - `warehouse` (dane aplikacji, schemat zarządzany przez alembic).
+
+  Role i bazy tworzy `docker/postgres/initdb/10-create-databases.sh`.
+- `migrate`: jednorazowe `alembic upgrade head`. `orchestration-code` startuje dopiero po jego sukcesie.
+- `orchestration-code`: serwer gRPC serwujący kod z `orchestration/`.
+- `dagster-webserver` i `dagster-daemon`.
+
+### Migracje (baza `warehouse`)
+
+```bash
+make db-upgrade                 # do head (lub REV=<rewizja>)
+make db-downgrade REV=-1        # REV jest wymagany: -1, <rewizja>, base
+make db-revision MSG="opis"     # nowy plik w src/sejm/db/versions/
+make db-current                 # aktualna wersja
+make db-history                 # historia rewizji
+```
+
+### Zrzut i wczytanie baz
+
+```bash
+make db-dump                    # obie bazy -> backups/<db>_<timestamp>.dump
+make db-dump DB=warehouse       # tylko jedna
+make db-restore DB=warehouse FILE=backups/warehouse_….dump   # na czas restore zatrzymuje Dagstera
+make psql DB=dagster            # interaktywny psql
+```
+
+### Istniejący wolumen sprzed podziału na dwie bazy
+
+Skrypt init uruchamia się tylko na pustym `data/postgres/pgdata`. Masz dwie możliwości:
+- usunąć `data/postgres/pgdata` i wykonać `make up`,
+- ustawić w `.env.dev` `POSTGRES_USER`/`POSTGRES_PASSWORD` na dane dotychczasowego superusera, a następnie wykonać `docker compose --env-file .env.dev up -d postgres && make db-bootstrap && make up`. `db-bootstrap` jest idempotentny i tworzy brakujące role oraz bazy. Robimy go przed `make up`, bo bez roli `warehouse` serwis `migrate` się nie powiedzie.
 
 ## Rozwój lokalny (bez Dockera)
 

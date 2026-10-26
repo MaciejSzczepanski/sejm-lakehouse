@@ -14,7 +14,9 @@ COPY src/ ./src/
 COPY orchestration/ ./orchestration/
 RUN uv sync --frozen --group orchestration
 
+# The project is not installed as a package (tool.uv.package = false), so put src/ on the path
 ENV PATH="/app/.venv/bin:${PATH}" \
+    PYTHONPATH=/app/src \
     DAGSTER_HOME=/app/orchestration/dagster_home
 
 EXPOSE 4000

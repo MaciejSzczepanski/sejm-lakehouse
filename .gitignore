@@ -10,7 +10,11 @@ wheels/
 .venv
 
 # Environment variables
-.env
+.env*
+!.env.example
+
+# Database dumps (make db-dump)
+backups/
 
 # Local Dagster instance data (only relevant if dagster.yaml is ever pointed at this
 # directory outside Docker, e.g. `dagster dev` run directly on the host; the Docker
