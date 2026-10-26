@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 import dagster as dg
+import pendulum
 import polars as pl
 import psycopg
 import sqlalchemy as sa
@@ -58,7 +59,9 @@ def _dump_nested_value(v: object) -> str | None:
 def _jsonify_nested_columns(df: pl.DataFrame) -> pl.DataFrame:
     """Every pl.List/pl.Struct column -> JSON text, so it lands in a Postgres jsonb column."""
     exprs = [
-        pl.col(name).map_elements(_dump_nested_value, return_dtype=pl.Utf8).alias(name)
+        pl.col(name)
+        .map_elements(_dump_nested_value, return_dtype=pl.Utf8)
+        .alias(name)
         for name, dtype in df.schema.items()
         if isinstance(dtype, (pl.List, pl.Struct))
     ]
@@ -103,7 +106,11 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
             raise ValueError(
                 f"postgres_write_mode must be 'append' or 'replace', got {write_mode!r}"
             )
-        df = _jsonify_nested_columns(obj).rename(renames)
+        df = (
+            _jsonify_nested_columns(obj)
+            .rename(renames)
+            .with_columns(_loaded_at=pendulum.now())
+        )
         if context.has_partition_key:
             df = df.with_columns(
                 pl.lit(context.partition_key).alias("_dagster_partition_key")
@@ -141,7 +148,9 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
             raw_conn.commit()
         finally:
             raw_conn.close()
-        context.add_output_metadata({"row_count": dg.MetadataValue.int(df.height)})
+        context.add_output_metadata(
+            {"row_count": dg.MetadataValue.int(df.height)}
+        )
 
     def load_input(self, context: dg.InputContext) -> pl.DataFrame:
         upstream = context.upstream_output
@@ -156,7 +165,9 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
                 return pl.read_database(
                     sa.text(f"{query} where _dagster_partition_key = :pk"),
                     connection=conn,
-                    execute_options={"parameters": {"pk": context.partition_key}},
+                    execute_options={
+                        "parameters": {"pk": context.partition_key}
+                    },
                 )
             return pl.read_database(sa.text(query), connection=conn)
 

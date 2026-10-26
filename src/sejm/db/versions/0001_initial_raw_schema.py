@@ -29,7 +29,10 @@ def upgrade() -> None:
     op.create_table(
         "deputies",
         sa.Column(
-            "deputy_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+            "deputy_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
         ),
         sa.Column("accusative_name", sa.Text()),
         sa.Column("active", sa.Boolean()),
@@ -52,7 +55,7 @@ def upgrade() -> None:
         sa.Column("voivodeship", sa.Text()),
         sa.Column("inactive_cause", sa.Text()),
         sa.Column("waiver_desc", sa.Text()),
-        sa.Column("_loaded_at", sa.Date(), nullable=False),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("term", sa.BigInteger(), nullable=False),
         sa.Column("_dagster_partition_key", sa.Text()),
         schema="raw",
@@ -63,12 +66,17 @@ def upgrade() -> None:
         ["_dagster_partition_key"],
         schema="raw",
     )
-    op.create_index("ix_raw_deputies_id_term", "deputies", ["id", "term"], schema="raw")
+    op.create_index(
+        "ix_raw_deputies_id_term", "deputies", ["id", "term"], schema="raw"
+    )
 
     op.create_table(
         "sittings",
         sa.Column(
-            "sitting_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+            "sitting_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
         ),
         sa.Column("dates", postgresql.JSONB()),
         sa.Column("number", sa.BigInteger()),
@@ -88,7 +96,10 @@ def upgrade() -> None:
     op.create_table(
         "sitting_days",
         sa.Column(
-            "sitting_day_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+            "sitting_day_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
         ),
         sa.Column("dates", sa.Date()),
         sa.Column("number", sa.BigInteger()),
@@ -114,7 +125,10 @@ def upgrade() -> None:
     op.create_table(
         "statements",
         sa.Column(
-            "statement_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+            "statement_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
         ),
         sa.Column("date", sa.Date()),
         sa.Column("proceeding_num", sa.Integer()),
@@ -130,7 +144,7 @@ def upgrade() -> None:
         sa.Column("term", sa.Integer()),
         sa.Column("link", sa.Text()),
         sa.Column("text_raw", sa.Text()),
-        sa.Column("_loaded_at", sa.DateTime(timezone=False), nullable=False),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("sitting", sa.BigInteger()),
         sa.Column("_dagster_partition_key", sa.Text()),
         schema="raw",
@@ -151,7 +165,10 @@ def upgrade() -> None:
     op.create_table(
         "voting_day",
         sa.Column(
-            "voting_raw_id", sa.BigInteger(), primary_key=True, autoincrement=True
+            "voting_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
         ),
         sa.Column("abstain", sa.BigInteger()),
         sa.Column("against_all", sa.BigInteger()),
