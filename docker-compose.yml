@@ -67,6 +67,16 @@ services:
     build:
       context: .
       dockerfile: orchestration/docker/code-server.Dockerfile
+    environment:
+      <<: *pg-in-network
+      # src/ and orchestration/ are bind-mounted from the host; don't leave root-owned
+      # __pycache__ there.
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      # Repeated from dagster-base: a service-level volumes list replaces the anchor's.
+      - ./data/dagster:/dagster_data
+      - ./src:/app/src
+      - ./orchestration:/app/orchestration
     expose:
       - "4000"
     depends_on:
