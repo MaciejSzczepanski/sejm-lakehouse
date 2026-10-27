@@ -25,12 +25,15 @@ _PARTITION_SET_BY_KIND: dict[InquiryKind, str] = {
 
 @dg.asset(
     key_prefix="raw",
+    group_name="sejm",
     partitions_def=interpellation_day_partition,
     io_manager_key="postgres_io_manager",
     metadata={"postgres_column_renames": {"body": "text_raw"}},
     op_tags={"dagster/concurrency_key": "sejm_api"},
 )
-def interpellations(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
+def interpellations(
+    context: dg.AssetExecutionContext, sejm_api: SejmApiResource
+):
     term, sent_date = parse_term_date_key(context.partition_key)
     return fetch_inquiry_day(
         sejm_api.client, "interpellations", term=term, sent_date=sent_date
@@ -39,12 +42,15 @@ def interpellations(context: dg.AssetExecutionContext, sejm_api: SejmApiResource
 
 @dg.asset(
     key_prefix="raw",
+    group_name="sejm",
     partitions_def=written_question_day_partition,
     io_manager_key="postgres_io_manager",
     metadata={"postgres_column_renames": {"body": "text_raw"}},
     op_tags={"dagster/concurrency_key": "sejm_api"},
 )
-def written_questions(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
+def written_questions(
+    context: dg.AssetExecutionContext, sejm_api: SejmApiResource
+):
     term, sent_date = parse_term_date_key(context.partition_key)
     return fetch_inquiry_day(
         sejm_api.client, "writtenQuestions", term=term, sent_date=sent_date
@@ -78,7 +84,9 @@ def sync_inquiry_partitions(
 
 
 def _check_inquiry_freshness(
-    context: dg.SensorEvaluationContext, sejm_api: SejmApiResource, kind: InquiryKind
+    context: dg.SensorEvaluationContext,
+    sejm_api: SejmApiResource,
+    kind: InquiryKind,
 ):
     """One modifiedSince query per tick covers both new-day discovery and late-reply re-sync:
     brand-new items (lastModified ~ creation time) and previously-ingested days with new
@@ -98,11 +106,15 @@ def _check_inquiry_freshness(
     )
     keys = {f"{CURRENT_TERM}_{d.isoformat()}" for d in changed_dates}
 
-    new_keys = keys - set(context.instance.get_dynamic_partitions(partition_set))
+    new_keys = keys - set(
+        context.instance.get_dynamic_partitions(partition_set)
+    )
     if new_keys:
         context.instance.add_dynamic_partitions(partition_set, sorted(new_keys))
 
-    context.update_cursor(datetime.now(tz=WARSAW_TZ).replace(tzinfo=None).isoformat())
+    context.update_cursor(
+        datetime.now(tz=WARSAW_TZ).replace(tzinfo=None).isoformat()
+    )
 
     if not keys:
         return dg.SkipReason(f"no {kind} modified since last check")
@@ -145,7 +157,9 @@ def daily_written_questions_check_sensor(context: dg.SensorEvaluationContext):
 
 
 @dg.op(config_schema={"kind": str, "term": int, "filter_past": bool})
-def seed_inquiry_partitions(context: dg.OpExecutionContext, sejm_api: SejmApiResource):
+def seed_inquiry_partitions(
+    context: dg.OpExecutionContext, sejm_api: SejmApiResource
+):
     """Manually-triggerable backfill entrypoint: registers all known sent-date partitions for
     an arbitrary term/kind (historical backfill of e.g. term 9, or onboarding a future term)."""
     kind = context.op_config["kind"]

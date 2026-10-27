@@ -21,6 +21,7 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 @dg.asset(
     key_prefix="raw",
+    group_name="sejm",
     partitions_def=daily_ingestion_partition,
     io_manager_key="postgres_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
@@ -36,6 +37,7 @@ def deputies(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 
 @dg.asset(
     key_prefix="raw",
+    group_name="sejm",
     partitions_def=term_partition,
     io_manager_key="postgres_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
@@ -48,6 +50,7 @@ def sittings(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 
 @dg.asset(
     key_prefix="raw",
+    group_name="sejm",
     partitions_def=term_partition,
     io_manager_key="postgres_io_manager",
 )
