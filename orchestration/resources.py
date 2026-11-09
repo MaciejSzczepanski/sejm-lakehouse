@@ -101,19 +101,26 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
         )
         metadata = context.definition_metadata or {}
         renames = metadata.get("postgres_column_renames", {})
-        write_mode = metadata.get("postgres_write_mode", "append")
-        if write_mode not in ("append", "replace"):
+        partition_expr = metadata.get("partition_expr")
+        primary_key = metadata.get("primary_key")
+        write_mode = metadata.get("postgres_write_mode", "replace")
+        allowed_modes = {"append", "replace", "upsert"}
+        if write_mode not in allowed_modes:
             raise ValueError(
-                f"postgres_write_mode must be 'append' or 'replace', got {write_mode!r}"
+                f"postgres_write_mode must be in {allowed_modes}, got {write_mode!r}"
             )
         df = (
             _jsonify_nested_columns(obj)
             .rename(renames)
             .with_columns(_loaded_at=pendulum.now())
         )
-        if context.has_partition_key:
+        context.log.info(df)
+        context.log.info(df.columns)
+        context.log.info(df.schema)
+        if context.has_partition_key and partition_expr is None:
+            partition_expr = "_dagster_partition_key"
             df = df.with_columns(
-                pl.lit(context.partition_key).alias("_dagster_partition_key")
+                pl.lit(context.partition_key).alias(partition_expr)
             )
 
         # write_database's "sqlalchemy" engine round-trips through pandas; COPY via the
@@ -126,28 +133,71 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
         try:
             table_ident = sql.Identifier(schema, table)
             with conn.cursor() as cur:
-                if context.has_partition_key:
-                    cur.execute(
-                        sql.SQL(
-                            "delete from {} where _dagster_partition_key = %s"
-                        ).format(table_ident),
-                        (context.partition_key,),
-                    )
-                elif write_mode == "replace":
-                    cur.execute(sql.SQL("truncate {}").format(table_ident))
+                target_table_ident = sql.Identifier(*context.asset_key.path)
+                cols = sql.SQL(", ").join(sql.Identifier(c) for c in df.columns)
+
+                cur.execute(
+                    sql.SQL(
+                        "CREATE TEMP TABLE _tmp (LIKE {} INCLUDING DEFAULTS) ON COMMIT DROP"
+                    ).format(target_table_ident)
+                )
+
                 buf = io.BytesIO()
                 df.write_csv(buf)
                 buf.seek(0)
-                cols = sql.SQL(", ").join(sql.Identifier(c) for c in df.columns)
+
                 with cur.copy(
                     sql.SQL(
                         "COPY {} ({}) FROM STDIN WITH (FORMAT csv, HEADER true)"
-                    ).format(table_ident, cols)
+                    ).format(sql.Identifier("_tmp"), cols)
                 ) as copy:
                     copy.write(buf.read())
-            raw_conn.commit()
+
+                stmt_insert = "INSERT INTO {} ({}) SELECT {} FROM _tmp"
+                stmt_insert = sql.SQL(stmt_insert).format(
+                    table_ident, cols, cols
+                )
+
+                if write_mode == "append":
+                    # Explicit column list: without it Postgres maps SELECT items to the
+                    # target's columns by position, and the target has a surrogate PK first.
+                    cur.execute(stmt_insert)
+
+                elif write_mode == "replace":
+                    if partition_expr is None:
+                        raise ValueError(
+                            "replace mode requires a partitioned asset or "
+                            "'partition_expr' metadata"
+                        )
+                    cur.execute(
+                        sql.SQL(
+                            """DELETE FROM {} WHERE {} = any(%s);"""
+                        ).format(table_ident, sql.Identifier(partition_expr)),
+                        # params must be a sequence of values for the placeholders,
+                        # so the list for any(%s) has to be wrapped in a 1-tuple.
+                        (list(context.asset_partition_keys),),
+                    )
+                    cur.execute(stmt_insert)
+
+                elif write_mode == "upsert":
+                    if not primary_key:
+                        raise ValueError("Primary key is required for upsert")
+                    update_cols = [c for c in df.columns if c != primary_key]
+                    set_clause = sql.SQL(", ").join(
+                        sql.SQL("{} = EXCLUDED.{}").format(
+                            sql.Identifier(c), sql.Identifier(c)
+                        )
+                        for c in update_cols
+                    )
+                    stmt = stmt_insert + sql.SQL(
+                        " ON CONFLICT ({}) DO UPDATE SET {}"
+                    ).format(sql.Identifier(primary_key), set_clause)
+                    cur.execute(stmt)
+
+            conn.commit()
+
         finally:
-            raw_conn.close()
+            conn.close()
         context.add_output_metadata(
             {"row_count": dg.MetadataValue.int(df.height)}
         )

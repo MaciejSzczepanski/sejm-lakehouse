@@ -5,6 +5,7 @@ import polars as pl
 
 from sejm.ingestion.client import SejmApiClient
 from sejm.ingestion.config import CURRENT_TERM, WARSAW_TZ
+from utils.hashing import to_sha256
 from utils.polars_schema import align_to_schema
 
 logger = logging.getLogger(__name__)
@@ -12,6 +13,7 @@ logger.setLevel(logging.INFO)
 
 deputies_schema = pl.Schema(
     [
+        ("deputy_key", pl.String),
         ("accusativeName", pl.String),
         ("active", pl.Boolean),
         ("birthDate", pl.String),
@@ -33,7 +35,6 @@ deputies_schema = pl.Schema(
         ("voivodeship", pl.String),
         ("inactiveCause", pl.String),
         ("waiverDesc", pl.String),
-        # ("_loaded_at", pl.Date),
         ("term", pl.Int64),
     ]
 )
@@ -48,14 +49,18 @@ def fetch_deputies(
     dropped here - a future orchestration adapter decides when to call this.)
     """
     data = client.fetch_data(f"term{term}/MP")
-    df = pl.DataFrame(data.json()).with_columns(
-        _loaded_at=datetime.now(tz=WARSAW_TZ), term=pl.lit(term)
-    )
+    df = pl.DataFrame(data.json())
     if not set(df.columns).difference(deputies_schema):
         logger.warning("Schema has changed")
     # implement notification on change
-
-    return align_to_schema(df, deputies_schema)
+    df = df.with_columns(
+        deputy_key=pl.concat_str(
+            pl.col("id"), pl.lit(datetime.now(tz=WARSAW_TZ).date())
+        ).map_elements(function=to_sha256, return_dtype=pl.String),
+        term=pl.lit(term),
+    )
+    df = align_to_schema(df, deputies_schema)
+    return df
 
 
 def fetch_sittings(
@@ -63,8 +68,10 @@ def fetch_sittings(
 ) -> pl.DataFrame:
     """Raw data about proceedings"""
     data = client.fetch_data(f"term{term}/proceedings")
-    return pl.DataFrame(data.json()).select(
-        "dates", "number", "current", "title"
+    return (
+        pl.DataFrame(data.json())
+        .select("dates", "number", "current", "title")
+        .with_columns(term=pl.lit(term))
     )
 
 

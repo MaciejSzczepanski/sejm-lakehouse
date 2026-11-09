@@ -9,7 +9,7 @@ from orchestration.assets.sejm.partitions import (
     daily_ingestion_partition,
     term_partition,
 )
-from orchestration.resources import SejmApiResource
+from orchestration.resources import PostgresResource, SejmApiResource
 from sejm.ingestion.core import (
     extract_sitting_days,
     fetch_deputies,
@@ -26,13 +26,20 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
     io_manager_key="postgres_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
 )
-def deputies(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
+def deputies(
+    context: dg.AssetExecutionContext,
+    sejm_api: SejmApiResource,
+    postgres: PostgresResource,
+):
     ingestion_date = date.fromisoformat(context.partition_key)
     if ingestion_date != datetime.now(tz=WARSAW_TZ).date():
         raise dg.Failure(
             "deputies is snapshot-only; backfilling past dates is disabled."
         )
-    return fetch_deputies(sejm_api.client)
+    df = fetch_deputies(sejm_api.client).with_columns(
+        _loaded_at=datetime.now(tz=WARSAW_TZ),
+    )
+    return df
 
 
 @dg.asset(

@@ -28,12 +28,7 @@ def upgrade() -> None:
 
     op.create_table(
         "deputies",
-        sa.Column(
-            "deputy_raw_id",
-            sa.BigInteger(),
-            primary_key=True,
-            autoincrement=True,
-        ),
+        sa.Column("deputy_key", sa.CHAR(64)),
         sa.Column("accusative_name", sa.Text()),
         sa.Column("active", sa.Boolean()),
         sa.Column("birth_date", sa.Text()),
@@ -209,16 +204,15 @@ def upgrade() -> None:
     )
 
     for table_name, raw_id_column in (
-        ("interpellations", "interpellation_raw_id"),
-        ("written_questions", "written_question_raw_id"),
+        ("interpellations", "interpellation_key"),
+        ("written_questions", "written_question_key"),
     ):
         op.create_table(
             table_name,
             sa.Column(
                 raw_id_column,
-                sa.BigInteger(),
+                sa.CHAR(64),
                 primary_key=True,
-                autoincrement=True,
             ),
             sa.Column("num", sa.BigInteger()),
             sa.Column("term", sa.BigInteger()),

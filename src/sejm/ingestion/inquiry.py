@@ -1,11 +1,13 @@
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 import polars as pl
+import sqlalchemy as sa
 
 from sejm.ingestion.client import SejmApiClient
+from utils.hashing import to_sha256
 from utils.polars_schema import align_to_schema
 
 logger = logging.getLogger(__name__)
@@ -13,7 +15,7 @@ logger = logging.getLogger(__name__)
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 InquiryKind = Literal["interpellations", "writtenQuestions"]
-
+# NIE SĄ identyczne
 # interpellations and writtenQuestions are the same shape end-to-end (verified against real
 # API output for both) - one schema, one set of fetch functions, parameterized by `kind`.
 schema_inquiry = pl.Schema(
@@ -91,29 +93,11 @@ def fetch_inquires_list(
     client: SejmApiClient,
     kind: InquiryKind,
     term: int,
-    modified_since: str | None = None,
-    sent_date_from: str | None = None,
-    sent_date_to: str | None = None,
+    modified_since: datetime | None = None,
+    sent_date_from: datetime | None = None,
+    sent_date_to: datetime | None = None,
     schema_overrides: pl.Schema | None = None,
 ) -> pl.DataFrame:
-    if sent_date_from:
-        try:
-            date.fromisoformat(sent_date_from)
-        except ValueError as e:
-            raise ValueError("sent_date_from must be in YYYY-MM-DD format") from e
-    if sent_date_to:
-        try:
-            date.fromisoformat(sent_date_to)
-        except ValueError as e:
-            raise ValueError("sent_date_to must be in YYYY-MM-DD format") from e
-    if modified_since:
-        try:
-            datetime.fromisoformat(modified_since)
-        except ValueError as e:
-            raise ValueError(
-                "modified_since must be an ISO datetime (YYYY-MM-DDTHH:MM), "
-                "the Sejm API rejects a date-only value here"
-            ) from e
 
     limit = 100
     offset = 0
@@ -124,13 +108,18 @@ def fetch_inquires_list(
         # sentDate, "modifiedSince" needs a full datetime not just a date). Omitted entirely
         # when unset - httpx serializes a None-valued param as an empty string rather than
         # dropping it, and the API 404s on an empty since/till/modifiedSince value.
-        params: dict[str, int | str] = {"limit": limit, "offset": offset}
+        params: dict[str, int | datetime | str] = {
+            "limit": limit,
+            "offset": offset,
+        }
         if sent_date_from:
-            params["since"] = sent_date_from
+            params["since"] = sent_date_from.strftime("%Y-%m-%dT%H:%M:%S")
         if sent_date_to:
-            params["till"] = sent_date_to
+            params["till"] = sent_date_to.strftime("%Y-%m-%dT%H:%M:%S")
         if modified_since:
-            params["modifiedSince"] = modified_since
+            params["modifiedSince"] = modified_since.strftime(
+                "%Y-%m-%dT%H:%M:%S"
+            )
 
         payload = client.fetch_data(kind, term=term, params=params).json()
         if payload:
@@ -153,65 +142,64 @@ def fetch_inquire_text(
     return client.fetch_data(endpoint, term=term).text
 
 
-def fetch_inquiry_day(
-    client: SejmApiClient, kind: InquiryKind, term: int | str, sent_date: date
-) -> pl.DataFrame:
-    """Interpellations/writtenQuestions sent on `sent_date` for `term`, with each item's full
-    body text joined in - mirrors statements.py's list-then-per-row-body-fetch shape. `since`/
-    `till` scope the list call to exactly that day server-side, so every row returned here
-    is guaranteed to already have a sentDate (and therefore a working /body endpoint)."""
-    day_str = sent_date.isoformat()
+def fetch_inquiry_term(
+    client: SejmApiClient,
+    kind: InquiryKind,
+    term: int,
+    engine: sa.engine.Engine,
+    fetch_text: bool = True,
+):
+    """Fetch inquries for given term and kind. Use max last_modified from db to fetch only new ones."""
+    inquiry_tables = {
+        "interpellations": "interpellations",
+        "writtenQuestions": "written_questions",
+    }
+    table = inquiry_tables[kind]
+    sql = f"""SELECT MAX(last_modified) FROM raw.{table} WHERE term=:term"""
+    last_modified = None
+    with engine.connect() as conn:
+        sql = sa.text(sql)
+        last_modified: datetime | None = conn.execute(
+            sql, {"kind": kind, "term": term}
+        ).scalar()
+    if last_modified:
+        last_modified = last_modified + timedelta(seconds=1)
     listing = fetch_inquires_list(
-        client,
-        kind,
-        int(term),
-        sent_date_from=day_str,
-        sent_date_to=day_str,
-        schema_overrides=_LIST_STRUCT_OVERRIDES,
+        client, kind, term, modified_since=last_modified
     )
-    if listing.is_empty():
-        return align_to_schema(listing, schema_inquiry).with_columns(
-            _loaded_at=pl.lit(datetime.now(tz=WARSAW_TZ))
+    # once downloaded inquiry text doesn't change
+    if fetch_text:
+        bodies = pl.DataFrame(
+            [
+                {
+                    "num": num,
+                    "body": fetch_inquire_text(
+                        client, f"{kind}/{num}/body", term=term
+                    ),
+                }
+                for num in listing.explode("links", empty_as_null=True)
+                .unnest("links")
+                .filter(pl.col("rel") == "body")["num"]
+                .unique()[:5]
+                .to_list()
+            ]
         )
+        listing = listing.join(bodies, how="left", on="num")
 
-    bodies = [
-        {
-            "num": num,
-            "body": fetch_inquire_text(client, f"{kind}/{num}/body", term=term),
-        }
-        for num in listing["num"].to_list()
-    ]
-    joined = listing.join(pl.DataFrame(bodies), on="num", how="left")
-    df = align_to_schema(joined, schema_inquiry)
-    return df.with_columns(_loaded_at=pl.lit(datetime.now(tz=WARSAW_TZ)))
-
-
-def list_inquiry_sent_dates(
-    client: SejmApiClient, kind: InquiryKind, term: int | str, filter_past: bool = False
-) -> list[date]:
-    """Every distinct sentDate the API currently reports for `term` (list-only scan, no body
-    fetches) - used for one-off historical partition seeding, not per-partition materialization.
-    Items without a sentDate yet (not yet forwarded to their recipient) are skipped; they
-    surface later via find_modified_inquiry_dates once the API assigns them one."""
-    df = fetch_inquires_list(
-        client, kind, int(term), schema_overrides=_LIST_STRUCT_OVERRIDES
+    listing = align_to_schema(listing, target_schema=schema_inquiry)
+    listing = listing.with_columns(
+        pl.concat_str(pl.col("num"), pl.col("term"), separator="|")
+        .map_elements(function=to_sha256, return_dtype=pl.String)
+        .alias(f"{table[:-1]}_key")
     )
-    if df.is_empty() or "sentDate" not in df.columns:
-        return []
-    dates = (
-        df.filter(pl.col("sentDate").is_not_null())["sentDate"]
-        .str.to_date()
-        .unique()
-        .to_list()
-    )
-    if filter_past:
-        today = datetime.now(tz=WARSAW_TZ).date()
-        dates = [d for d in dates if d < today]
-    return sorted(dates)
+    return listing
 
 
 def find_modified_inquiry_dates(
-    client: SejmApiClient, kind: InquiryKind, term: int | str, modified_since: str
+    client: SejmApiClient,
+    kind: InquiryKind,
+    term: int | str,
+    modified_since: datetime,
 ) -> list[date]:
     """sentDates of items modified since `modified_since` (ISO datetime) - drives the daily
     freshness check. Covers both brand-new items (lastModified ~ creation time) and late

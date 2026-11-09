@@ -35,6 +35,7 @@ dev = [
     "ruff>=0.16.8",
     "jupyter>=1.1.1",
     "pandas>=3.0.6",
+    "sqlfluff>=4.5.0",
 ]
 orchestration = [
     "dagster>=1.13.23",

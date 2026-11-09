@@ -2,9 +2,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import polars as pl
+from utils.keys import parse_sitting_day_key
 
 from sejm.ingestion.client import SejmApiClient
-from utils.keys import parse_sitting_day_key
 from utils.polars_schema import align_to_schema
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
