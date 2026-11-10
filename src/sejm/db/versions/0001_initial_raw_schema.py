@@ -244,8 +244,40 @@ def upgrade() -> None:
             schema="raw",
         )
 
+    op.create_table(
+        "bilateral_groups",
+        sa.Column(
+            "bilateral_group_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
+        ),
+        sa.Column("id", sa.BigInteger(), nullable=False),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("name", sa.Text()),
+        sa.Column("eng_name", sa.Text()),
+        sa.Column("appointment_date", sa.Date()),
+        sa.Column("members", postgresql.JSONB()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_bilateral_groups_partition_key",
+        "bilateral_groups",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_bilateral_groups_id_term",
+        "bilateral_groups",
+        ["id", "term"],
+        schema="raw",
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("bilateral_groups", schema="raw")
     op.drop_table("written_questions", schema="raw")
     op.drop_table("interpellations", schema="raw")
     op.drop_table("voting_day", schema="raw")

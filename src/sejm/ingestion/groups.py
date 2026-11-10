@@ -26,6 +26,7 @@ schema_bilateral_group_details = pl.Schema(
             }
         ),
         "name": String,
+        "term": Int64,
     }
 )
 
@@ -33,7 +34,9 @@ schema_bilateral_group_details = pl.Schema(
 def get_bilateral_groups(client: SejmApiClient, term: int) -> pl.DataFrame:
     response = client.fetch_data(endpoint="bilateralGroups", term=term)
     response.raise_for_status()
-    bilateral_groups = align_to_schema(response.json(), schema_bilateral_groups)
+    bilateral_groups = align_to_schema(
+        pl.DataFrame(response.json()), schema_bilateral_groups
+    ).with_columns(term=pl.lit(term))
     return bilateral_groups
 
 
@@ -44,6 +47,7 @@ def get_bilateral_group_details(
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
     bilateral_group_details = align_to_schema(
-        response.json(), schema_bilateral_groups
+        pl.DataFrame(response.json()).with_columns(term=pl.lit(term)),
+        schema_bilateral_group_details,
     )
     return bilateral_group_details
