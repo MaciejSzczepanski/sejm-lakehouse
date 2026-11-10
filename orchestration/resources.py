@@ -112,7 +112,7 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
         df = (
             _jsonify_nested_columns(obj)
             .rename(renames)
-            .with_columns(_loaded_at=pendulum.now())
+            .with_columns(_loaded_at=pendulum.now(tz="Europe/Warsaw"))
         )
         context.log.info(df)
         context.log.info(df.columns)

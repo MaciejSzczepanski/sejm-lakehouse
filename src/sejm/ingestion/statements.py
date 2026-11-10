@@ -1,10 +1,9 @@
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import polars as pl
-from utils.keys import parse_sitting_day_key
 
 from sejm.ingestion.client import SejmApiClient
+from utils.keys import parse_sitting_day_key
 from utils.polars_schema import align_to_schema
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
@@ -70,6 +69,6 @@ def fetch_statements_for_day(
     statements_text = pl.DataFrame(statements_text)
     statements_with_meta_df = statements_day_meta.join(
         statements_text, on="num", how="left"
-    ).with_columns(_loaded_at=pl.lit(datetime.now(tz=WARSAW_TZ)))
+    )  # .with_columns(_loaded_at=pl.lit(datetime.now(tz=WARSAW_TZ)))
     # add notification on schema change
     return align_to_schema(statements_with_meta_df, schema_statements)
