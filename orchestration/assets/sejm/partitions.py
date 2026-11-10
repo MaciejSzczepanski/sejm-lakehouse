@@ -12,3 +12,5 @@ daily_ingestion_partition = dg.DailyPartitionsDefinition(
 term_partition = dg.StaticPartitionsDefinition(["9", "10"])
 
 sitting_day_partition = dg.DynamicPartitionsDefinition(name="sitting_day")
+
+voting_day_partition = dg.DynamicPartitionsDefinition(name="voting_day")

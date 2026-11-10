@@ -7,6 +7,10 @@ from orchestration.assets.sejm.raw.inquiry import (
     interpellations_job,
     written_questions_job,
 )
+from orchestration.assets.sejm.raw.votings import (
+    daily_voting_check_schedule,
+    voting_job,
+)
 from orchestration.resources import (
     PolarsPostgresIOManager,
     PostgresResource,
@@ -20,11 +24,16 @@ postgres = PostgresResource(
 
 defs = dg.Definitions(
     assets=dg.load_assets_from_package_module(sejm_raw),
-    jobs=[interpellations_job, written_questions_job],
+    jobs=[
+        interpellations_job,
+        written_questions_job,
+        voting_job,
+    ],
     sensors=[
         daily_interpellations_check_sensor,
         daily_written_questions_check_sensor,
     ],
+    schedules=[daily_voting_check_schedule],
     resources={
         "postgres": postgres,
         "postgres_io_manager": PolarsPostgresIOManager(postgres=postgres),
