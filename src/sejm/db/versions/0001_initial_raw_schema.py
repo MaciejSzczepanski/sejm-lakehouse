@@ -277,8 +277,162 @@ def upgrade() -> None:
         schema="raw",
     )
 
+    op.create_table(
+        "clubs",
+        sa.Column(
+            "club_key",
+            sa.CHAR(64),
+            primary_key=True,
+        ),
+        sa.Column("name_short", sa.Text(), nullable=False),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("name", sa.Text()),
+        sa.Column("members_count", sa.BigInteger()),
+        sa.Column("members", postgresql.JSONB()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_clubs_partition_key",
+        "clubs",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "committees",
+        sa.Column(
+            "committee_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
+        ),
+        sa.Column("code", sa.Text(), nullable=False),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("name", sa.Text()),
+        sa.Column("name_genitive", sa.Text()),
+        sa.Column("type", sa.Text()),
+        sa.Column("scope", sa.Text()),
+        sa.Column("phone", sa.Text()),
+        sa.Column("appointment_date", sa.Date()),
+        sa.Column("composition_date", sa.Date()),
+        sa.Column("members", postgresql.JSONB()),
+        sa.Column("sub_committees", postgresql.JSONB()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_committees_partition_key",
+        "committees",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_committees_code_term",
+        "committees",
+        ["code", "term"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "prints",
+        sa.Column(
+            "print_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
+        ),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("number", sa.Text(), nullable=False),
+        sa.Column("title", sa.Text()),
+        sa.Column("change_date", sa.DateTime(timezone=False)),
+        sa.Column("delivery_date", sa.Date()),
+        sa.Column("document_date", sa.Date()),
+        sa.Column("attachments", postgresql.JSONB()),
+        sa.Column("process_print", postgresql.JSONB()),
+        sa.Column("additional_prints", postgresql.JSONB()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_prints_partition_key",
+        "prints",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_prints_term_number",
+        "prints",
+        ["term", "number"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "committees_sittings",
+        sa.Column(
+            "committee_sitting_key",
+            sa.CHAR(64),
+            primary_key=True,
+        ),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("code", sa.Text(), nullable=False),
+        sa.Column("num", sa.BigInteger(), nullable=False),
+        sa.Column("date", sa.Date()),
+        sa.Column("start_date_time", sa.DateTime(timezone=False)),
+        sa.Column("end_date_time", sa.DateTime(timezone=False)),
+        sa.Column("agenda", sa.Text()),
+        sa.Column("closed", sa.Boolean()),
+        sa.Column("remote", sa.Boolean()),
+        sa.Column("room", sa.Text()),
+        sa.Column("city", sa.Text()),
+        sa.Column("status", sa.Text()),
+        sa.Column("comments", sa.Text()),
+        sa.Column("notes", sa.Text()),
+        sa.Column("joint_with", postgresql.JSONB()),
+        sa.Column("video", postgresql.JSONB()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_committees_sittings_partition_key",
+        "committees_sittings",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_committees_sittings_term_code_num",
+        "committees_sittings",
+        ["term", "code", "num"],
+        schema="raw",
+    )
+
+    op.create_table(
+        "committee_sitting_html",
+        sa.Column("committee_sitting_key", sa.CHAR(64), primary_key=True),
+        sa.Column("html", sa.Text()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    # op.create_foreign_key()
+    op.create_index(
+        "ix_raw_committee_sitting_html_partition_key",
+        "committee_sitting_html",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("committee_sitting_html", schema="raw")
+    op.drop_table("committees_sittings", schema="raw")
+    op.drop_table("prints", schema="raw")
+    op.drop_table("committees", schema="raw")
+    op.drop_table("clubs", schema="raw")
     op.drop_table("bilateral_groups", schema="raw")
     op.drop_table("written_questions", schema="raw")
     op.drop_table("interpellations", schema="raw")
