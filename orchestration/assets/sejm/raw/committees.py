@@ -34,7 +34,7 @@ def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     all_committtees = main_committees["code"].to_list() + sub_committees
 
     committees_details = []
-    for c in all_committtees[:5]:
+    for c in all_committtees:
         print(f"starting fetching {c} details")
         c_details = fetch_committee_details(sejm_api.client, c, term)
         committees_details.append(c_details)
@@ -69,7 +69,7 @@ SELECT jsonb_array_elements_text(sub_committees) code FROM raw.committees WHERE 
         codes = codes_result.fetchall()
         codes = [c[0] for c in codes]
         output = []
-        for c in codes[:5]:  # TODO del limit
+        for c in codes:
             output.append(fetch_committee_sittings(sejm_api.client, c, term))
             print(output)
 
@@ -110,8 +110,8 @@ WHERE
     NOT EXISTS (
         SELECT 1 FROM raw.committee_sitting_html AS html
         WHERE sit.committee_sitting_key = html.committee_sitting_key
-    ) LIMIT 5
-    """)  # TODO del LIMIT
+    )
+    """)
     with postgres.get_engine().connect() as conn:
         result = conn.execute(query, {"term": term})
         rows = result.fetchall()

@@ -33,7 +33,7 @@ def interpellations(
     term = int(context.partition_key)
     engine = postgres.get_engine()
     return fetch_inquiry_term(
-        sejm_api.client, "writtenQuestions", term=term, engine=engine
+        sejm_api.client, kind="interpellations", term=term, engine=engine
     )
 
 

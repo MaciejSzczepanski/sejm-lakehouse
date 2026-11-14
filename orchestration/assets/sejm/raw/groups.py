@@ -23,7 +23,7 @@ def billateral_groups(
     term = int(context.partition_key)
     groups = get_bilateral_groups(client=client, term=term)
     groups_data = []
-    for group in groups.head(5).iter_rows(named=True):
+    for group in groups.iter_rows(named=True):
         groups_data.append(
             get_bilateral_group_details(client, group["id"], term)
         )

@@ -2,7 +2,7 @@ import dagster as dg
 
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import SejmApiResource
-from src.sejm.ingestion.prints import fetch_print_details, fetch_prints
+from src.sejm.ingestion.prints import fetch_prints
 
 
 @dg.asset(

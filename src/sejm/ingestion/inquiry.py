@@ -167,6 +167,8 @@ def fetch_inquiry_term(
     listing = fetch_inquires_list(
         client, kind, term, modified_since=last_modified
     )
+    if listing.is_empty():
+        return
     # once downloaded inquiry text doesn't change
     if fetch_text:
         bodies = pl.DataFrame(
@@ -180,7 +182,7 @@ def fetch_inquiry_term(
                 for num in listing.explode("links", empty_as_null=True)
                 .unnest("links")
                 .filter(pl.col("rel") == "body")["num"]
-                .unique()[:5]
+                .unique()
                 .to_list()
             ]
         )
