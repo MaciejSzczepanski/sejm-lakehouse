@@ -1,0 +1,262 @@
+"""Near-duplicate detection for interpellations and written questions, per deputy and day.
+
+Deputies file templated inquiries in bulk - the same text with only a municipality, a sports
+federation or a contract number swapped. A document is a copy when the same deputy filed a
+*nearly identical* text on the same receipt date: comparing word by word, at most a handful
+of words differ.
+
+Cosine similarity alone is not enough for that. A long shared boilerplate (e.g. a paragraph
+on the Polski Ład programme) keeps the cosine above 0.9 even when the investment the question
+is about is entirely different, and chaining such pairs transitively merged hundreds of
+unrelated questions into one cluster. So:
+
+1. cosine (TF, no IDF) is only a cheap candidate filter;
+2. the decision is a word-level diff: the number of words in the *distinct* edits between
+   the two texts (a name swapped in five places counts once) must not exceed `max_edit_words`;
+3. clustering is leader-based, not transitive: documents are visited in `num` order and each
+   one is compared with the originals (cluster leaders) found so far, never with other
+   copies, so a cluster cannot drift away from its original.
+
+Grain of the output is (inquiry, author): a co-authored inquiry is evaluated separately for
+every co-author, because whether it is a copy depends on what that deputy filed that day.
+"""
+
+import difflib
+import re
+from typing import Literal
+
+import numpy as np
+import polars as pl
+from bs4 import BeautifulSoup
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+from utils.hashing import to_sha256
+
+InquiryDocKind = Literal["interpellation", "written_question"]
+
+# Candidate filter only - pairs below it are never diffed. Copies found by the word diff sit
+# well above it (a few words changed in a text of hundreds).
+DEFAULT_SIMILARITY_THRESHOLD = 0.8
+
+# Calibrated on term-10 written questions. 1-2 words: almost only a place / institution name
+# swapped. 3-4: a name swap plus small rewording ("ile środków" -> "jakie środki"), sometimes
+# already a different subject ("infrastruktury drogowej" -> "edukacyjnej"). 5+: mostly
+# different investments built on the same template.
+DEFAULT_MAX_EDIT_WORDS = 4
+
+GROUP_KEYS = ["kind", "term", "deputy_id", "receipt_date"]
+
+# Header elements of the body HTML. Number, author list and receipt date differ between every
+# two documents, and int-title repeats the `title` column - none of it says anything about
+# whether two texts are the same, so it is dropped before comparing.
+_HEADER_SELECTOR = (
+    "h1, p.int-recipient, p.int-title, p.intAuthor, p.intDateTresc"
+)
+_WHITESPACE = re.compile(r"\s+")
+_WORD = re.compile(r"\w+")
+
+OUTPUT_COLUMNS = [
+    "inquiry_author_key",
+    "inquiry_key",
+    "kind",
+    "term",
+    "num",
+    "deputy_id",
+    "receipt_date",
+    "title",
+    "authors_count",
+    "has_text",
+    "cluster_size",
+    "original_num",
+    "is_duplicate",
+    "edit_words",
+    "max_similarity",
+]
+
+
+def parse_inquiry_html(html: str | None) -> str | None:
+    """Plain text of an inquiry body, without the header (number, recipient, title, authors,
+    receipt date)."""
+    if html is None:
+        return None
+    soup = BeautifulSoup(html, "lxml")
+    root = soup.body or soup
+    for element in root.select(_HEADER_SELECTOR):
+        element.decompose()
+    text = _WHITESPACE.sub(" ", root.get_text(" ")).strip()
+    return text or None
+
+
+def prepare_documents(raw: pl.DataFrame, kind: InquiryDocKind) -> pl.DataFrame:
+    """One row per inquiry: parsed text and the `doc` string that gets compared.
+
+    Expects columns inquiry_key, num, term, title, receipt_date, from (list of deputy ids as
+    strings) and text_raw (body HTML, NULL when the API has no body yet).
+    """
+    return (
+        raw.with_columns(
+            pl.lit(kind).alias("kind"),
+            pl.col("text_raw")
+            .map_elements(parse_inquiry_html, return_dtype=pl.String)
+            .alias("text_clean"),
+        )
+        .with_columns(
+            pl.col("text_clean").is_not_null().alias("has_text"),
+            # NULL whenever text_clean is NULL - title alone is too short to call a copy.
+            pl.concat_str(
+                [pl.col("title").fill_null(""), pl.col("text_clean")],
+                separator="\n",
+            ).alias("doc"),
+            pl.col("from").list.len().cast(pl.Int32).alias("authors_count"),
+        )
+        .drop("text_raw", "text_clean")
+    )
+
+
+def explode_authors(docs: pl.DataFrame) -> pl.DataFrame:
+    """One row per (inquiry, author)."""
+    return (
+        docs.explode("from")
+        .rename({"from": "deputy_id"})
+        .filter(pl.col("deputy_id").is_not_null())
+        .with_columns(pl.col("deputy_id").cast(pl.Int64))
+        .unique(subset=["kind", "term", "num", "deputy_id"], keep="first")
+    )
+
+
+def tokenize(doc: str) -> list[str]:
+    return _WORD.findall(doc.lower())
+
+
+def edit_words(a: list[str], b: list[str]) -> int:
+    """Words in the distinct edits turning token list `a` into `b`.
+
+    Each non-equal diff opcode is an edit (old span -> new span) and weighs the longer of the
+    two spans. Identical edits are counted once, so a municipality name swapped in every
+    paragraph costs as much as swapping it once.
+    """
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    edits = {
+        (tuple(a[i1:i2]), tuple(b[j1:j2]))
+        for op, i1, i2, j1, j2 in matcher.get_opcodes()
+        if op != "equal"
+    }
+    return sum(max(len(old), len(new)) for old, new in edits)
+
+
+def _cluster_group(
+    docs: list[str], similarity_threshold: float, max_edit_words: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For one group's documents, ordered by num: index of each one's original (itself for
+    originals), words edited relative to it (-1 for originals) and max cosine to any other
+    document of the group."""
+    n = len(docs)
+    original = np.arange(n)
+    edits = np.full(n, -1)
+    # No IDF: with hundreds of copies of one template IDF would down-weight the shared text.
+    # Without it the cosine of two documents doesn't depend on the rest of the corpus, so
+    # fitting per group is exact and keeps the vocabulary small.
+    vectorizer = TfidfVectorizer(
+        ngram_range=(1, 2), sublinear_tf=True, use_idf=False
+    )
+    try:
+        X = vectorizer.fit_transform(docs)
+    except ValueError:  # empty vocabulary - nothing to compare on
+        return original, edits, np.zeros(n)
+
+    tokens = [tokenize(doc) for doc in docs]
+    max_similarity = np.empty(n)
+    leaders: list[int] = []
+    for i in range(n):
+        similarity = (X[i] @ X.T).toarray().ravel()
+        similarity[i] = -1.0
+        max_similarity[i] = similarity.max()
+
+        candidates = [
+            leader
+            for leader in leaders
+            if similarity[leader] >= similarity_threshold
+        ]
+        # Most similar original first; the first one within the edit budget wins.
+        for leader in sorted(candidates, key=lambda c: -similarity[c]):
+            words = edit_words(tokens[leader], tokens[i])
+            if words <= max_edit_words:
+                original[i] = leader
+                edits[i] = words
+                break
+        else:
+            leaders.append(i)
+    return original, edits, max_similarity
+
+
+def flag_duplicates(
+    authored: pl.DataFrame,
+    similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+    max_edit_words: int = DEFAULT_MAX_EDIT_WORDS,
+) -> pl.DataFrame:
+    """Add cluster_size, original_num, is_duplicate, edit_words and max_similarity to
+    (inquiry, author) rows."""
+    comparable = authored.filter(pl.col("has_text")).filter(
+        pl.len().over(GROUP_KEYS) >= 2
+    )
+
+    flagged: list[pl.DataFrame] = []
+    for group in comparable.partition_by(GROUP_KEYS, maintain_order=False):
+        group = group.sort("num")
+        original, edits, max_similarity = _cluster_group(
+            group["doc"].to_list(), similarity_threshold, max_edit_words
+        )
+        nums = group["num"].to_numpy()
+        flagged.append(
+            group.select(*GROUP_KEYS, "num").with_columns(
+                pl.Series("original_num", nums[original], dtype=pl.Int64),
+                pl.Series("edit_words", edits, dtype=pl.Int32),
+                pl.Series("max_similarity", max_similarity, dtype=pl.Float64),
+            )
+        )
+
+    if flagged:
+        clusters = pl.concat(flagged).with_columns(
+            pl.len().over(GROUP_KEYS + ["original_num"]).alias("cluster_size"),
+            pl.when(pl.col("edit_words") >= 0).then(pl.col("edit_words")),
+        )
+    else:
+        clusters = pl.DataFrame(
+            schema={
+                **{k: authored.schema[k] for k in GROUP_KEYS},
+                "num": authored.schema["num"],
+                "original_num": authored.schema["num"],
+                "edit_words": pl.Int32,
+                "max_similarity": pl.Float64,
+                "cluster_size": pl.UInt32,
+            }
+        )
+
+    return (
+        authored.join(clusters, on=GROUP_KEYS + ["num"], how="left")
+        .with_columns(
+            pl.col("cluster_size").fill_null(1).cast(pl.Int32),
+            pl.col("original_num").fill_null(pl.col("num")),
+        )
+        .with_columns(
+            (pl.col("num") != pl.col("original_num")).alias("is_duplicate"),
+            pl.concat_str(["kind", "term", "num", "deputy_id"], separator="|")
+            .map_elements(to_sha256, return_dtype=pl.String)
+            .alias("inquiry_author_key"),
+        )
+        .select(OUTPUT_COLUMNS)
+    )
+
+
+def find_inquiry_duplicates(
+    raw: pl.DataFrame,
+    kind: InquiryDocKind,
+    similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+    max_edit_words: int = DEFAULT_MAX_EDIT_WORDS,
+) -> pl.DataFrame:
+    """Raw inquiries of one kind -> duplicate flags per (inquiry, author)."""
+    return flag_duplicates(
+        explode_authors(prepare_documents(raw, kind)),
+        similarity_threshold,
+        max_edit_words,
+    )

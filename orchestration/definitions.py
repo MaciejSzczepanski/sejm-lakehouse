@@ -1,5 +1,6 @@
 import dagster as dg
 
+from orchestration.assets.sejm import intermediate as sejm_intermediate
 from orchestration.assets.sejm import raw as sejm_raw
 from orchestration.assets.sejm.raw.inquiry import (
     daily_interpellations_check_sensor,
@@ -23,7 +24,10 @@ postgres = PostgresResource(
 )
 
 defs = dg.Definitions(
-    assets=dg.load_assets_from_package_module(sejm_raw),
+    assets=[
+        *dg.load_assets_from_package_module(sejm_raw),
+        *dg.load_assets_from_package_module(sejm_intermediate),
+    ],
     jobs=[
         interpellations_job,
         written_questions_job,
