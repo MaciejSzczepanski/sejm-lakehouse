@@ -426,8 +426,61 @@ def upgrade() -> None:
         schema="raw",
     )
 
+    op.create_table(
+        "process_details",
+        sa.Column(
+            "process_detail_raw_id",
+            sa.BigInteger(),
+            primary_key=True,
+            autoincrement=True,
+        ),
+        sa.Column("term", sa.BigInteger(), nullable=False),
+        sa.Column("number", sa.Text(), nullable=False),
+        sa.Column("title", sa.Text()),
+        sa.Column("title_final", sa.Text()),
+        sa.Column("description", sa.Text()),
+        sa.Column("comments", sa.Text()),
+        sa.Column("document_type", sa.Text()),
+        sa.Column("document_type_enum", sa.Text()),
+        sa.Column("urgency_status", sa.Text()),
+        sa.Column("ue", sa.Text()),
+        sa.Column("eli", sa.Text()),
+        sa.Column("address", sa.Text()),
+        sa.Column("display_address", sa.Text()),
+        sa.Column("rcl_link", sa.Text()),
+        sa.Column("rcl_num", sa.Text()),
+        sa.Column("legislative_committee", sa.Boolean()),
+        sa.Column("passed", sa.Boolean()),
+        sa.Column("principle_of_subsidiarity", sa.Boolean()),
+        sa.Column("shorten_procedure", sa.Boolean()),
+        sa.Column("change_date", sa.DateTime(timezone=False)),
+        sa.Column("closure_date", sa.Date()),
+        sa.Column("document_date", sa.Date()),
+        sa.Column("process_start_date", sa.Date()),
+        sa.Column("web_generated_date", sa.DateTime(timezone=False)),
+        sa.Column("links", postgresql.JSONB()),
+        sa.Column("stages", postgresql.JSONB()),
+        sa.Column("prints_considered_jointly", postgresql.JSONB()),
+        sa.Column("_loaded_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("_dagster_partition_key", sa.Text()),
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_process_details_partition_key",
+        "process_details",
+        ["_dagster_partition_key"],
+        schema="raw",
+    )
+    op.create_index(
+        "ix_raw_process_details_term_number",
+        "process_details",
+        ["term", "number"],
+        schema="raw",
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("process_details", schema="raw")
     op.drop_table("committee_sitting_html", schema="raw")
     op.drop_table("committees_sittings", schema="raw")
     op.drop_table("prints", schema="raw")

@@ -4,7 +4,7 @@ import polars as pl
 
 
 def _to_snake(name: str) -> str:
-    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+    return re.sub(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', '_', name).lower()
 
 
 def align_to_schema(df: pl.DataFrame, target_schema: pl.Schema) -> pl.DataFrame:
