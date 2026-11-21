@@ -1,0 +1,6 @@
+target/
+dbt_packages/
+logs/
+.user.yml
+# lock file dagster-dbt leaves behind while running `dbt deps` on code-server load
+*.concurrent-update-lock

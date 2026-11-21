@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: stg_sejm__prints
+    description: Sejm prints (druki), one row per term and print number.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, print_number]
+    columns:
+      - name: term
+        data_tests: [not_null]
+      - name: print_number
+        data_tests: [not_null]

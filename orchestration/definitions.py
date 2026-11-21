@@ -1,5 +1,7 @@
 import dagster as dg
+from dagster_dbt import DbtCliResource
 
+from orchestration.assets.dbt_assets import sejm_dbt_models, sejm_dbt_project
 from orchestration.assets.sejm import intermediate as sejm_intermediate
 from orchestration.assets.sejm import raw as sejm_raw
 from orchestration.assets.sejm.raw.inquiry import (
@@ -27,6 +29,7 @@ defs = dg.Definitions(
     assets=[
         *dg.load_assets_from_package_module(sejm_raw),
         *dg.load_assets_from_package_module(sejm_intermediate),
+        sejm_dbt_models,
     ],
     jobs=[
         interpellations_job,
@@ -42,5 +45,6 @@ defs = dg.Definitions(
         "postgres": postgres,
         "postgres_io_manager": PolarsPostgresIOManager(postgres=postgres),
         "sejm_api": SejmApiResource(),
+        "dbt": DbtCliResource(project_dir=sejm_dbt_project),
     },
 )

@@ -12,6 +12,7 @@ RUN uv sync --frozen --no-install-project --group orchestration
 # Now add the actual code and install the project itself
 COPY src/ ./src/
 COPY orchestration/ ./orchestration/
+COPY transform/ ./transform/
 RUN uv sync --frozen --group orchestration
 
 # The project is not installed as a package (tool.uv.package = false), so put src/ on the path

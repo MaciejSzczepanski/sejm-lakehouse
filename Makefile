@@ -4,6 +4,9 @@
 ENV_FILE ?= .env.dev
 COMPOSE  := ENV_FILE=$(ENV_FILE) docker compose --env-file $(ENV_FILE)
 ALEMBIC  := $(COMPOSE) run --rm migrate alembic -c src/sejm/db/alembic.ini
+# dbt runs on the host (local venv) against the published Postgres port; the env file's
+# WAREHOUSE_PG_HOST/PORT are the host-side values.
+DBT      := DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run --env-file $(ENV_FILE) dbt
 
 DATABASES        := warehouse dagster
 DAGSTER_SERVICES := dagster-webserver dagster-daemon orchestration-code
@@ -25,7 +28,7 @@ endef
 .DEFAULT_GOAL := help
 .PHONY: help env-check up down build logs ps \
         db-bootstrap db-upgrade db-downgrade db-revision db-current db-history \
-        db-dump db-restore psql db-reset db-wipe _require-single-db
+        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-reload
 
 ##@ General
 
@@ -41,6 +44,7 @@ help: ## Show this help: targets, variables and examples
 		"REV" "alembic revision: head, -1, base, <id> (db-upgrade defaults to head)" \
 		"MSG" "message for db-revision" \
 		"FILE" "dump file for db-restore" \
+		"ARGS" "arguments for dbt, e.g. ARGS=\"build -s stg_sejm__prints\"" \
 		"BACKUP_DIR" "where db-dump writes (current: $(BACKUP_DIR))" \
 		"SERVICE" "single service for logs" \
 		"YES" "YES=1 skips the confirmation of db-reset/db-wipe"
@@ -48,6 +52,7 @@ help: ## Show this help: targets, variables and examples
 	@printf "  %s\n" \
 		"make up" \
 		"make db-downgrade REV=-1" \
+		"make dbt ARGS=\"build -s staging\"" \
 		"make db-revision MSG=\"add votes table\"" \
 		"make db-dump DB=warehouse" \
 		"make db-restore DB=warehouse FILE=backups/warehouse_20261026_120000.dump" \
@@ -98,6 +103,15 @@ db-current: env-check ## Current alembic revision
 
 db-history: env-check ## Alembic revision history
 	$(ALEMBIC) history --verbose
+
+##@ dbt (transform/)
+
+dbt: env-check ## dbt CLI on the host: ARGS="build -s stg_sejm__prints" (default: build)
+	$(DBT) $(or $(ARGS),build)
+
+dbt-reload: env-check ## Re-parse transform/ in the code server so Dagster sees changed models
+	$(COMPOSE) exec orchestration-code rm -rf /tmp/dbt/target
+	$(COMPOSE) restart orchestration-code
 
 ##@ Dumps
 

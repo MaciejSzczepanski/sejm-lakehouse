@@ -1,0 +1,30 @@
+# Tables written by the Dagster ingestion assets (schema owned by alembic, src/sejm/db/versions).
+# dagster-dbt keys a source table as [source name, table name], so raw.prints becomes the
+# existing asset raw/prints and dbt models hang off the ingestion assets in the Dagster graph.
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Data from api.sejm.gov.pl, loaded by the orchestration/assets/sejm/raw assets.
+    tables:
+      - name: bilateral_groups
+      - name: clubs
+      - name: committee_sitting_html
+      - name: committees
+      - name: committees_sittings
+      - name: deputies
+      - name: interpellations
+      - name: prints
+      - name: process_details
+      - name: sitting_days
+      - name: sittings
+      - name: statements
+      - name: voting_day
+      - name: written_questions
+
+  - name: intermediate
+    schema: intermediate
+    description: Python-computed tables (orchestration/assets/sejm/intermediate).
+    tables:
+      - name: inquiry_duplicates

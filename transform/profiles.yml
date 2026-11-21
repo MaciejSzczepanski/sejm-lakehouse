@@ -1,0 +1,16 @@
+# No secrets here: everything comes from the same WAREHOUSE_PG_* variables as alembic and Dagster.
+# On the host `make dbt` loads them from ENV_FILE (localhost:PG_HOST_PORT); inside the compose
+# network docker-compose.yml overrides host/port with postgres:5432.
+sejm:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('WAREHOUSE_PG_HOST', 'localhost') }}"
+      port: "{{ env_var('WAREHOUSE_PG_PORT', '5432') | as_number }}"
+      user: "{{ env_var('WAREHOUSE_PG_USERNAME') }}"
+      password: "{{ env_var('WAREHOUSE_PG_PASSWORD') }}"
+      dbname: "{{ env_var('WAREHOUSE_PG_DB') }}"
+      # Fallback schema for models without a +schema config.
+      schema: analytics
+      threads: 4

@@ -4,6 +4,31 @@
 
 - `src/mpwi_ai_1_1/` — logika biznesowa, niezależna od frameworka orkiestracji.
 - `orchestration/` — kod Dagstera (assety, definicje, konfiguracja wdrożenia), który wywołuje logikę z `src/`.
+- `transform/` — projekt dbt (modele SQL na bazie `warehouse`), widoczny w Dagsterze jako assety.
+
+## dbt (`transform/`)
+
+Warstwy i schematy w bazie `warehouse`:
+
+| schemat | kto zarządza | co zawiera |
+|---|---|---|
+| `raw`, `intermediate` | alembic + assety Pythonowe | dane z API, wyliczenia w Pythonie (źródła dbt: `source('raw', …)`) |
+| `staging` | dbt (`models/staging/`, widoki) | 1:1 ze źródłem: nazwy, typy, czyszczenie |
+| `marts` | dbt (`models/marts/`, tabele) | modele analityczne |
+
+Nazwa schematu z `+schema` jest brana dosłownie (`macros/generate_schema_name.sql`). Źródło `raw.prints`
+ma w Dagsterze ten sam klucz co asset `raw/prints`, więc modele dbt są w grafie od razu za assetami
+ingestii, a testy dbt widać jako asset checks.
+
+```bash
+make dbt ARGS=deps                      # po zmianie packages.yml
+make dbt ARGS="build -s staging"        # dbt z hosta (localhost:PG_HOST_PORT), domyślnie `build`
+make dbt ARGS="show -s stg_sejm__prints"
+make dbt-reload                         # Dagster przeparsowuje projekt i widzi nowe/zmienione modele
+```
+
+Profil (`transform/profiles.yml`) bierze połączenie z tych samych `WAREHOUSE_PG_*` co alembic. W kontenerze
+`orchestration-code` artefakty dbt (manifest, `dbt_packages`, logi) lądują w `/tmp/dbt`, poza bind mountem.
 
 ## Uruchomienie (Dagster + Postgres w Dockerze)
 

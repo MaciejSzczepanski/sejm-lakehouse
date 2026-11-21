@@ -72,11 +72,18 @@ services:
       # src/ and orchestration/ are bind-mounted from the host; don't leave root-owned
       # __pycache__ there.
       PYTHONDONTWRITEBYTECODE: "1"
+      # Same reason for transform/: manifest, per-run target dirs, packages and logs go to
+      # container-local /tmp/dbt instead (wiped on container recreate, re-parsed on load).
+      DBT_TARGET_PATH: /tmp/dbt/target
+      DBT_PACKAGES_INSTALL_PATH: /tmp/dbt/dbt_packages
+      DBT_LOG_PATH: /tmp/dbt/logs
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
     volumes:
       # Repeated from dagster-base: a service-level volumes list replaces the anchor's.
       - ./data/dagster:/dagster_data
       - ./src:/app/src
       - ./orchestration:/app/orchestration
+      - ./transform:/app/transform
     expose:
       - "4000"
     depends_on:
