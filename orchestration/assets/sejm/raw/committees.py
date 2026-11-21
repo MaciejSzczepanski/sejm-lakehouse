@@ -116,14 +116,14 @@ WHERE
         result = conn.execute(query, {"term": term})
         rows = result.fetchall()
         output = []
-        for row in rows:
-            key = "|".join([row.code, str(row.num), str(term)])
-            output.append(
-                {
-                    "committee_sitting_key": key,
-                    "html": fetch_committee_html(
-                        sejm_api.client, row.code, row.num, term
-                    ),
-                }
-            )
+    for row in rows:
+        key = "|".join([row.code, str(row.num), str(term)])
+        output.append(
+            {
+                "committee_sitting_key": key,
+                "html": fetch_committee_html(
+                    sejm_api.client, row.code, row.num, term
+                ),
+            }
+        )
     return pl.DataFrame(output)
