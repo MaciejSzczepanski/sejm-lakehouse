@@ -218,6 +218,7 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
                     execute_options={
                         "parameters": {"pk": context.partition_key}
                     },
+                    infer_schema_length=300,
                 )
             return pl.read_database(sa.text(query), connection=conn)
 

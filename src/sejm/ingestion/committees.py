@@ -1,7 +1,7 @@
 import polars as pl
 from polars import Boolean, Int32, Int64, List, String, Struct
 
-from sejm.ingestion.client import SejmApiClient
+from sejm.ingestion.client import SejmApiClient, SejmApiNotFound
 from utils.polars_schema import align_to_schema
 
 schema_committes_list = pl.Schema(
@@ -216,7 +216,10 @@ def fetch_committee_sitting_details(
 
 def fetch_committee_html(
     client: SejmApiClient, committee_code: str, sitting_nr: int, term: int
-) -> str:
+) -> str | None:
     """Fetch HTML content of a committee page"""
     endpoint = f"committees/{committee_code}/sittings/{sitting_nr}/html"
-    return client.fetch_data(endpoint, term).text
+    try:
+        return client.fetch_data(endpoint, term).text
+    except SejmApiNotFound:
+        return None

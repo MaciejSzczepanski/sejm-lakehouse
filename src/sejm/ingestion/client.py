@@ -43,16 +43,29 @@ def curl_proxies_from_env() -> ProxySpec | None:
     return ProxySpec(all=url) if url else None
 
 
-class SejmApiWrongCall(Exception):
+class SejmApiRejected(Exception):
     def __init__(self, url: str):
         self.url = url
         super().__init__(f"SejmApiWrongCall on {url}")
 
 
+class SejmApiNotFound(httpx.HTTPStatusError):
+    def __init__(
+        self, request: httpx.Request, response: httpx.Response, url: str
+    ):
+        self.url = url
+        super().__init__(
+            f"SejmApiNotFound on {url}", request=request, response=response
+        )
+
+
 def is_api_retryable(exc: BaseException) -> bool:
     """Which exceptions should be retried for API calls"""
-    if isinstance(exc, SejmApiWrongCall):
+    if isinstance(exc, SejmApiRejected):
         return False
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status == 429 or status >= 500
     return isinstance(exc, httpx.HTTPError)
 
 
@@ -115,9 +128,13 @@ class SejmApiClient:
     @limits(calls=1, period=1)
     def _get(self, url: str, **kwargs) -> httpx.Response:
         response = self._client.get(url, **kwargs)
+        if response.status_code == 404:
+            raise SejmApiNotFound(
+                url=url, response=response, request=response.request
+            )
         response.raise_for_status()
         if "request reject" in response.text:
-            raise SejmApiWrongCall(url)
+            raise SejmApiRejected(url)
         return response
 
     def get(self, url: str, **kwargs) -> httpx.Response:

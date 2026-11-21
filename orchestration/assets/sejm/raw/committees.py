@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import dagster as dg
 import polars as pl
 import sqlalchemy as sa
@@ -11,6 +14,30 @@ from src.sejm.ingestion.committees import (
     fetch_committees_list,
 )
 from utils.hashing import to_sha256
+
+WARSAW_TZ = ZoneInfo("Europe/Warsaw")
+
+# Columns of raw.committee_sitting_html written by the asset; _loaded_at and
+# _dagster_partition_key are added by the IO manager.
+_COMMITTEE_SITTING_HTML_SCHEMA = pl.Schema(
+    {
+        "committee_sitting_key": pl.String,
+        "term": pl.Int64,
+        "code": pl.String,
+        "num": pl.Int64,
+        "http_status": pl.Int16,
+        "attempts": pl.Int32,
+        "first_attempt_at": pl.Datetime(time_zone="Europe/Warsaw"),
+        "last_attempt_at": pl.Datetime(time_zone="Europe/Warsaw"),
+        "html": pl.String,
+    }
+)
+
+
+class CommitteeSittingHtmlConfig(dg.Config):
+    # A sitting whose HTML is still 404 this many days after the sitting date is no longer
+    # asked for; the record is taken as never published.
+    retry_404_days: int = 60
 
 
 @dg.asset(
@@ -93,37 +120,69 @@ SELECT jsonb_array_elements_text(sub_committees) code FROM raw.committees WHERE 
     partitions_def=term_partition,
     group_name="sejm",
     key_prefix="raw",
+    metadata={
+        "postgres_write_mode": "upsert",
+        "primary_key": "committee_sitting_key",
+    },
+    # Only the table has to be there - the sittings to fetch are queried below, so loading
+    # the partition through the IO manager would be wasted.
+    deps=[commmittes_sittings],
 )
 def committe_sitting_html(
     context: dg.AssetExecutionContext,
+    config: CommitteeSittingHtmlConfig,
     sejm_api: SejmApiResource,
     postgres: PostgresResource,
-    committees_sittings: pl.DataFrame,
-):
+) -> pl.DataFrame:
+    """HTML record of every committee sitting of the term, with the state of fetching it.
+
+    The API publishes the record days or weeks after the sitting and answers 404 until then.
+    Each run fetches the sittings with no row yet, and those that got a 404 last time while
+    they're at most `retry_404_days` old - after that the record is taken as never published
+    and the sitting is left with its last 404. The upsert keeps one row per sitting holding
+    the latest attempt (html NULL while http_status is 404).
+    """
     term = int(context.partition_key)
+    # The key comes from raw.committees_sittings, so both tables always hash it the same way.
     query = sa.text("""
 SELECT
-    sit.code,
-    sit.num
-FROM raw.committees_sittings AS sit
+    s.committee_sitting_key,
+    s.term,
+    s.code,
+    s.num,
+    h.attempts,
+    h.first_attempt_at
+FROM raw.committees_sittings AS s
+LEFT JOIN raw.committee_sitting_html AS h USING (committee_sitting_key)
 WHERE
-    NOT EXISTS (
-        SELECT 1 FROM raw.committee_sitting_html AS html
-        WHERE sit.committee_sitting_key = html.committee_sitting_key
+    s.term = :term
+    AND (
+        h.committee_sitting_key IS NULL
+        OR (h.http_status = 404 AND s.date >= current_date - :retry_404_days)
     )
-    """)
+""")
     with postgres.get_engine().connect() as conn:
-        result = conn.execute(query, {"term": term})
-        rows = result.fetchall()
-        output = []
+        rows = conn.execute(
+            query, {"term": term, "retry_404_days": config.retry_404_days}
+        ).fetchall()
+    context.log.info(f"{len(rows)} committee sittings to fetch the HTML of")
+
+    output = []
     for row in rows:
-        key = "|".join([row.code, str(row.num), str(term)])
+        attempted_at = datetime.now(tz=WARSAW_TZ)
+        html = fetch_committee_html(sejm_api.client, row.code, row.num, term)
         output.append(
             {
-                "committee_sitting_key": key,
-                "html": fetch_committee_html(
-                    sejm_api.client, row.code, row.num, term
-                ),
+                "committee_sitting_key": row.committee_sitting_key.strip(),
+                "term": row.term,
+                "code": row.code,
+                "num": row.num,
+                "http_status": 404 if html is None else 200,
+                "attempts": (row.attempts or 0) + 1,
+                "first_attempt_at": row.first_attempt_at or attempted_at,
+                "last_attempt_at": attempted_at,
+                "html": html,
             }
         )
-    return pl.DataFrame(output)
+    # Explicit schema: an empty run still yields a frame with the table's columns.
+    return pl.DataFrame(output, schema=_COMMITTEE_SITTING_HTML_SCHEMA)
