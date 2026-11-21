@@ -23,8 +23,8 @@ sources:
       - name: voting_day
       - name: written_questions
 
-  - name: intermediate
-    schema: intermediate
-    description: Python-computed tables (orchestration/assets/sejm/intermediate).
+  - name: derived
+    schema: derived
+    description: Python-computed tables (orchestration/assets/sejm/derived).
     tables:
       - name: inquiry_duplicates

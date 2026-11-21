@@ -72,7 +72,7 @@ Przedział 3–4 to szara strefa. Kto chce liczyć ostrzej, może obniżyć pró
 
 ## Gdzie jest wynik
 
-Tabela `intermediate.inquiry_duplicates` ma jeden wiersz na parę (pismo, poseł). Najważniejsze kolumny:
+Tabela `derived.inquiry_duplicates` (w dbt: widok `staging.stg_sejm__inquiry_duplicates`) ma jeden wiersz na parę (pismo, poseł). Najważniejsze kolumny:
 
 | kolumna | znaczenie |
 |---|---|
@@ -91,13 +91,13 @@ Liczba wszystkich i unikalnych pism na posła:
 SELECT term, kind, deputy_id,
        count(*) AS wszystkie,
        count(*) FILTER (WHERE NOT is_duplicate) AS unikalne
-FROM intermediate.inquiry_duplicates
+FROM derived.inquiry_duplicates
 GROUP BY 1, 2, 3;
 ```
 
 ## Jak zmienić progi
 
-Oba progi ustawia się w konfiguracji assetu `intermediate/inquiry_duplicates` w Dagsterze. Kodu nie trzeba ruszać:
+Oba progi ustawia się w konfiguracji assetu `derived/inquiry_duplicates` w Dagsterze. Kodu nie trzeba ruszać:
 
 - `max_edit_words` (domyślnie 4): ile słów może się różnić kopia;
 - `similarity_threshold` (domyślnie 0,8): sito z kroku 2.
@@ -110,4 +110,4 @@ Asset liczy się osobno dla każdej kadencji i przy każdym uruchomieniu nadpisu
 - Pisma przeredagowane własnymi słowami (ta sama sprawa, inne zdania) **nie** zostaną uznane za kopie.
 - Pisma z różnych dni nigdy nie są dla siebie kopiami, nawet jeśli są identyczne.
 
-Kod: [`src/sejm/intermediate/inquiry_duplicates.py`](../src/sejm/intermediate/inquiry_duplicates.py) (logika) i [`orchestration/assets/sejm/intermediate/inquiry.py`](../orchestration/assets/sejm/intermediate/inquiry.py) (asset).
+Kod: [`src/sejm/derived/inquiry_duplicates.py`](../src/sejm/derived/inquiry_duplicates.py) (logika) i [`orchestration/assets/sejm/derived/inquiry.py`](../orchestration/assets/sejm/derived/inquiry.py) (asset).

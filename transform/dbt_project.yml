@@ -18,11 +18,14 @@ clean-targets:
   - dbt_packages
 
 # Schemas are used verbatim (macros/generate_schema_name.sql): staging -> "staging", not
-# "<target schema>_staging". raw and intermediate stay owned by alembic + the Dagster assets.
+# "<target schema>_staging". raw and derived stay owned by alembic + the Dagster assets.
 models:
   sejm:
     staging:
       +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
       +materialized: view
     marts:
       +schema: marts

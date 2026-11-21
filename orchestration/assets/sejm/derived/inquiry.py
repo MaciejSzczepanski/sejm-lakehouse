@@ -4,7 +4,7 @@ import sqlalchemy as sa
 
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import PostgresResource
-from sejm.intermediate.inquiry_duplicates import (
+from sejm.derived.inquiry_duplicates import (
     DEFAULT_MAX_EDIT_WORDS,
     DEFAULT_SIMILARITY_THRESHOLD,
     GROUP_KEYS,
@@ -47,7 +47,7 @@ WHERE term = :term
 
 
 @dg.asset(
-    key_prefix="intermediate",
+    key_prefix="derived",
     group_name="sejm",
     partitions_def=term_partition,
     io_manager_key="postgres_io_manager",

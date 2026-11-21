@@ -12,9 +12,15 @@ Warstwy i schematy w bazie `warehouse`:
 
 | schemat | kto zarządza | co zawiera |
 |---|---|---|
-| `raw`, `intermediate` | alembic + assety Pythonowe | dane z API, wyliczenia w Pythonie (źródła dbt: `source('raw', …)`) |
-| `staging` | dbt (`models/staging/`, widoki) | 1:1 ze źródłem: nazwy, typy, czyszczenie |
+| `raw` | alembic + assety Pythonowe | dane z API (źródło dbt `source('raw', …)`) |
+| `derived` | alembic + assety Pythonowe | wyliczenia w Pythonie, np. duplikaty interpelacji (źródło dbt `source('derived', …)`) |
+| `staging` | dbt (`models/staging/`, widoki) | 1:1 ze źródłem (`raw` i `derived`): nazwy, typy, czyszczenie |
+| `intermediate` | dbt (`models/intermediate/`) | modele `int_` między staging a marts, gdy będą potrzebne |
 | `marts` | dbt (`models/marts/`, tabele) | modele analityczne |
+
+Podział idzie po właścicielu: schemat należy albo do alembica i Dagstera, albo do dbt. Wszystko, co
+nie powstaje w dbt, jest dla dbt źródłem, także tabele policzone w Pythonie. `source()` występuje tylko
+w `models/staging/`, więc modele niżej nie rozróżniają, czy dane przyszły z API, czy z Pythona.
 
 Nazwa schematu z `+schema` jest brana dosłownie (`macros/generate_schema_name.sql`). Źródło `raw.prints`
 ma w Dagsterze ten sam klucz co asset `raw/prints`, więc modele dbt są w grafie od razu za assetami

@@ -12,3 +12,21 @@ models:
         data_tests: [not_null]
       - name: print_number
         data_tests: [not_null]
+
+  - name: stg_sejm__inquiry_duplicates
+    description: >
+      Near-duplicate flags for interpellations and written questions, one row per
+      (inquiry, author). Computed in Python, see docs/duplikaty_interpelacji.md.
+    columns:
+      - name: inquiry_author_key
+        data_tests: [unique, not_null]
+      - name: inquiry_key
+        data_tests: [not_null]
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [interpellation, written_question]
+      - name: is_duplicate
+        data_tests: [not_null]

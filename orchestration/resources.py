@@ -72,7 +72,7 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
     """Persists an asset's pl.DataFrame into its matching <schema>.<table> Postgres table.
 
     Schema and table are derived from the asset key - its first path component is the schema
-    (raw/deputies -> raw.deputies, intermediate/inquiries -> intermediate.inquiries). When the
+    (raw/deputies -> raw.deputies, derived/inquiry_duplicates -> derived.inquiry_duplicates). When the
     asset is partitioned, materializing a partition deletes any existing rows for that
     partition key first, so re-materializing is idempotent without needing upsert logic.
 

@@ -1,7 +1,7 @@
 """dbt models from transform/ as Dagster assets.
 
 Source tables keep dagster-dbt's default key, [source name, table name], which is exactly the
-key of the ingestion asset that writes them (raw/prints, intermediate/inquiry_duplicates), so
+key of the ingestion asset that writes them (raw/prints, derived/inquiry_duplicates), so
 every model is wired downstream of the Python assets. Models are keyed [schema, model name]
 to match that convention (staging/stg_sejm__prints).
 

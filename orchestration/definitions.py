@@ -2,7 +2,7 @@ import dagster as dg
 from dagster_dbt import DbtCliResource
 
 from orchestration.assets.dbt_assets import sejm_dbt_models, sejm_dbt_project
-from orchestration.assets.sejm import intermediate as sejm_intermediate
+from orchestration.assets.sejm import derived as sejm_derived
 from orchestration.assets.sejm import raw as sejm_raw
 from orchestration.assets.sejm.raw.inquiry import (
     daily_interpellations_check_sensor,
@@ -28,7 +28,7 @@ postgres = PostgresResource(
 defs = dg.Definitions(
     assets=[
         *dg.load_assets_from_package_module(sejm_raw),
-        *dg.load_assets_from_package_module(sejm_intermediate),
+        *dg.load_assets_from_package_module(sejm_derived),
         sejm_dbt_models,
     ],
     jobs=[
