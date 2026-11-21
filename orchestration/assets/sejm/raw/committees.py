@@ -69,21 +69,21 @@ SELECT jsonb_array_elements_text(sub_committees) code FROM raw.committees WHERE 
         codes = codes_result.fetchall()
         codes = [c[0] for c in codes]
         output = []
-        for c in codes:
-            output.append(fetch_committee_sittings(sejm_api.client, c, term))
-            print(output)
+    for c in codes:
+        output.append(fetch_committee_sittings(sejm_api.client, c, term))
+        print(output)
 
-        return (
-            pl.concat(output)
-            .with_columns(
-                term=pl.lit(term),
-            )
-            .with_columns(
-                committee_sitting_key=pl.concat_str(
-                    "code", "num", "term", separator="|"
-                ).map_elements(to_sha256, pl.String),
-            )
+    return (
+        pl.concat(output)
+        .with_columns(
+            term=pl.lit(term),
         )
+        .with_columns(
+            committee_sitting_key=pl.concat_str(
+                "code", "num", "term", separator="|"
+            ).map_elements(to_sha256, pl.String),
+        )
+    )
 
 
 @dg.asset(

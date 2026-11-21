@@ -197,7 +197,7 @@ class PolarsPostgresIOManager(dg.ConfigurableIOManager):
             conn.commit()
 
         finally:
-            conn.close()
+            raw_conn.close()
         context.add_output_metadata(
             {"row_count": dg.MetadataValue.int(df.height)}
         )
