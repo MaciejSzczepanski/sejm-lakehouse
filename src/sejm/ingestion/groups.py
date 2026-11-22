@@ -19,6 +19,7 @@ schema_bilateral_group_details = pl.Schema(
             {
                 "club": String,
                 "id": String,
+                "membershipEnd": String,  # null for most members (still in the group)
                 "membershipStart": String,
                 "name": String,
                 "senator": Boolean,
@@ -46,8 +47,14 @@ def get_bilateral_group_details(
     endpoint = f"bilateralGroups/{groupd_id}"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
+    # members must be typed at construction: polars infers the struct fields from the first
+    # member only, so a field missing there (membershipEnd, set for a few members) is dropped
+    # before align_to_schema ever sees it.
     bilateral_group_details = align_to_schema(
-        pl.DataFrame(response.json()).with_columns(term=pl.lit(term)),
+        pl.DataFrame(
+            response.json(),
+            schema_overrides={"members": schema_bilateral_group_details["members"]},
+        ).with_columns(term=pl.lit(term)),
         schema_bilateral_group_details,
     )
     return bilateral_group_details
