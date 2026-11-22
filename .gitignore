@@ -31,3 +31,4 @@ data/dagster/*
 !data/postgres/.gitkeep
 !data/dagster/.gitkeep
 drafts/
+*.log
