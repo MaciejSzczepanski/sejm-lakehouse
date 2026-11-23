@@ -10,7 +10,7 @@ from src.sejm.ingestion.prints import (
     fetch_processes_list,
     process_details_schema,
 )
-from utils.polars_schema import align_to_schema
+from utils.polars_schema import from_json
 
 
 @dg.asset(
@@ -64,5 +64,5 @@ SELECT MAX(change_date) FROM raw.process_details
         for process in processes["number"].to_list()
     ]
     if not details:
-        return align_to_schema(pl.DataFrame(), process_details_schema)
+        return from_json([], process_details_schema)
     return pl.concat(details, how="vertical")

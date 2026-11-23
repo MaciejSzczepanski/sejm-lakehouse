@@ -3,7 +3,7 @@ from datetime import datetime
 import polars as pl
 
 from sejm.ingestion.client import SejmApiClient
-from utils.polars_schema import align_to_schema
+from utils.polars_schema import from_json
 
 print_schema = pl.Schema(
     {
@@ -172,9 +172,7 @@ def fetch_prints(
     """Fetch all prints from Sejm for given term"""
     response = client.fetch_data(endpoint="prints", term=term)
     response.raise_for_status()
-    df = pl.DataFrame(response.json())
-    df = align_to_schema(df, print_schema)
-    return df
+    return from_json(response.json(), print_schema)
 
 
 def fetch_print_details(
@@ -184,9 +182,7 @@ def fetch_print_details(
     endpoint = f"prints/{print_nr}"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    df = pl.DataFrame(response.json())
-    df = align_to_schema(df, print_schema)
-    return df
+    return from_json(response.json(), print_schema)
 
 
 def fetch_print_attachment(
@@ -228,13 +224,11 @@ def fetch_processes_list(
         results = response.json()
         if not results:
             break
-        output.append(pl.DataFrame(results))
+        output.append(from_json(results, processes_schema))
         offset += limit
-    df = pl.concat(output, how="diagonal_relaxed").with_columns(
-        term=pl.lit(term)
-    )
-    df = align_to_schema(df, processes_schema)
-    return df
+    if not output:
+        return from_json([], processes_schema)
+    return pl.concat(output).with_columns(term=pl.lit(term, dtype=pl.Int64))
 
 
 def fetch_process_details(
@@ -244,6 +238,4 @@ def fetch_process_details(
 ) -> pl.DataFrame:
     endpoint = f"processes/{process_id}"
     response = client.fetch_data(endpoint, term)
-    return align_to_schema(
-        pl.from_dicts([response.json()]), process_details_schema
-    )
+    return from_json(response.json(), process_details_schema)

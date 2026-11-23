@@ -15,7 +15,7 @@ Warstwy i schematy w bazie `warehouse`:
 | `raw` | alembic + assety Pythonowe | dane z API (źródło dbt `source('raw', …)`) |
 | `derived` | alembic + assety Pythonowe | wyliczenia w Pythonie, np. duplikaty interpelacji (źródło dbt `source('derived', …)`) |
 | `staging` | dbt (`models/staging/`, widoki) | 1:1 ze źródłem (`raw` i `derived`): nazwy, typy, czyszczenie |
-| `intermediate` | dbt (`models/intermediate/`) | modele `int_` między staging a marts, gdy będą potrzebne |
+| `int` | dbt (`models/intermediate/`, widoki) | modele `int_` między staging a marts |
 | `marts` | dbt (`models/marts/`, tabele) | modele analityczne |
 
 Podział idzie po właścicielu: schemat należy albo do alembica i Dagstera, albo do dbt. Wszystko, co

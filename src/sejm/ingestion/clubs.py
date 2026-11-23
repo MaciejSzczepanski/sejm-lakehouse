@@ -4,21 +4,23 @@ from polars import Int32, Int64, List, String, Struct
 from sejm.ingestion.client import SejmApiClient
 from sejm.ingestion.config import CURRENT_TERM
 from utils.hashing import to_sha256
-from utils.polars_schema import align_to_schema
+from utils.polars_schema import from_json
 
 schema_club = pl.Schema(
     {
         "email": String,
         "fax": String,
         "id": String,
-        "members": Struct(
-            {
-                "firstName": String,
-                "function": String,
-                "id": Int64,
-                "joinDate": String,
-                "lastName": String,
-            }
+        "members": List(
+            Struct(
+                {
+                    "firstName": String,
+                    "function": String,
+                    "id": Int64,
+                    "joinDate": String,
+                    "lastName": String,
+                }
+            )
         ),
         "membersCount": Int32,
         "name": String,
@@ -77,7 +79,7 @@ def fetch_clubs(
     response = client.fetch_data("clubs", term=term)
     response.raise_for_status()
     clubs = response.json()
-    clubs_df = align_to_schema(pl.DataFrame(clubs), schema_list_clubs)
+    clubs_df = from_json(clubs, schema_list_clubs)
     clubs_df = (
         clubs_df.select(pl.exclude("phone", "email", "fax"))
         .rename({"id": "name_short"})
@@ -100,9 +102,9 @@ def fetch_club_members(
     """Fetch the list of actual club members"""
     response = client.fetch_data(f"clubs/{club_id}", term=term)
     response.raise_for_status()
-    print(pl.DataFrame(response.json()))
     club_members = (
-        align_to_schema(pl.DataFrame(response.json()), schema_club)
+        from_json(response.json(), schema_club)
+        .explode("members", empty_as_null=False, keep_nulls=False)
         .rename({"id": "club_id"})
         .unnest("members")
         .rename({"id": "deputy_id"})
@@ -118,9 +120,7 @@ def fetch_club_detailed_members(
     endpoint = f"clubs/{club_id}/members"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    club_members = align_to_schema(
-        pl.DataFrame(response.json()), schema_club_members
-    )
+    club_members = from_json(response.json(), schema_club_members)
     club_members = club_members.with_columns(club_id=pl.lit(club_id)).explode(
         "functions"
     )

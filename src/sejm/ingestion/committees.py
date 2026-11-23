@@ -2,7 +2,7 @@ import polars as pl
 from polars import Boolean, Int32, Int64, List, String, Struct
 
 from sejm.ingestion.client import SejmApiClient, SejmApiNotFound
-from utils.polars_schema import align_to_schema
+from utils.polars_schema import from_json
 
 schema_committes_list = pl.Schema(
     {
@@ -132,21 +132,23 @@ schema_committee_sitting_details = pl.Schema(
         "room": String,
         "startDateTime": pl.Datetime(time_unit="ms"),
         "status": String,
-        "video": Struct(
-            {
-                "committee": String,
-                "description": String,
-                "endDateTime": String,
-                "playerLink": String,
-                "playerLinkIFrame": String,
-                "room": String,
-                "startDateTime": pl.Datetime(time_unit="ms"),
-                "title": String,
-                "transcribe": Boolean,
-                "type": String,
-                "unid": String,
-                "videoLink": String,
-            }
+        "video": List(
+            Struct(
+                {
+                    "committee": String,
+                    "description": String,
+                    "endDateTime": String,
+                    "playerLink": String,
+                    "playerLinkIFrame": String,
+                    "room": String,
+                    "startDateTime": pl.Datetime(time_unit="ms"),
+                    "title": String,
+                    "transcribe": Boolean,
+                    "type": String,
+                    "unid": String,
+                    "videoLink": String,
+                }
+            )
         ),
     }
 )
@@ -156,10 +158,7 @@ def fetch_committees_list(client: SejmApiClient, term: int) -> pl.DataFrame:
     """Fetch list of committees from Sejm API."""
     response = client.fetch_data(endpoint="committees", term=term)
     response.raise_for_status()
-    committees = align_to_schema(
-        pl.DataFrame(response.json()), schema_committes_list
-    )
-    return committees
+    return from_json(response.json(), schema_committes_list)
 
 
 def fetch_committee_details(
@@ -169,10 +168,7 @@ def fetch_committee_details(
     endpoint = f"committees/{committee_code}"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    committee_details = align_to_schema(
-        pl.DataFrame([response.json()]), schema_committee_details
-    )
-    return committee_details
+    return from_json(response.json(), schema_committee_details)
 
 
 def fetch_committee_members(
@@ -182,10 +178,7 @@ def fetch_committee_members(
     endpoint = f"committees/{committee_code}/members"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    committee_members = align_to_schema(
-        pl.DataFrame(response.json()), schema_committee_members
-    )
-    return committee_members
+    return from_json(response.json(), schema_committee_members)
 
 
 def fetch_committee_sittings(
@@ -195,10 +188,7 @@ def fetch_committee_sittings(
     endpoint = f"committees/{committee_code}/sittings"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    committee_sittings = align_to_schema(
-        pl.DataFrame(response.json()), schema_committee_sittings
-    )
-    return committee_sittings
+    return from_json(response.json(), schema_committee_sittings)
 
 
 def fetch_committee_sitting_details(
@@ -208,10 +198,9 @@ def fetch_committee_sitting_details(
     endpoint = f"committees/{committee_code}/sittings/{sitting_id}"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    committee_sitting_details = align_to_schema(
-        pl.DataFrame(response.json()), schema_committee_sitting_details
-    )
-    return committee_sitting_details
+    return from_json(
+        response.json(), schema_committee_sitting_details
+    ).explode("video")
 
 
 def fetch_committee_html(

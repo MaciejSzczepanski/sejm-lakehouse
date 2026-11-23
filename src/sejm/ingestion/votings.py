@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 from sejm.ingestion.client import SejmApiClient
-from utils.polars_schema import align_to_schema
+from utils.polars_schema import from_json
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
@@ -38,7 +38,10 @@ schema_voting = pl.Schema(
                         "lastName": pl.String,
                         "listVotes": pl.List(
                             pl.Struct(
-                                {"optionIndex": pl.String, "list_vote": pl.String}
+                                {
+                                    "optionIndex": pl.String,
+                                    "list_vote": pl.String,
+                                }
                             )
                         ),
                         "secondName": pl.String,
@@ -52,7 +55,11 @@ schema_voting = pl.Schema(
             "votingOptions",
             pl.List(
                 pl.Struct(
-                    {"option": pl.String, "optionIndex": pl.Int64, "votes": pl.Int64}
+                    {
+                        "option": pl.String,
+                        "optionIndex": pl.Int64,
+                        "votes": pl.Int64,
+                    }
                 )
             ),
         ),
@@ -61,22 +68,16 @@ schema_voting = pl.Schema(
 )
 
 
-def _parse_iso_datetime(value):
-    if value is None or isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        try:
-            # API czasem zwraca sufiks "Z"; fromisoformat wymaga offsetu.
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))  # noqa
-        except ValueError:
-            return None
-    return value
+_VOTING_LIST_SCHEMA = pl.Schema(
+    {
+        "date": pl.Datetime(time_unit="us"),
+        "votingNumber": pl.Int64,
+    }
+)
 
 
 def normalize_votes(record: dict) -> dict:
     """Normalize variable-width listVotes struct into a stable List[Struct] schema."""
-    record["date"] = _parse_iso_datetime(record.get("date"))
-
     if "votes" not in record:
         return record
 
@@ -105,7 +106,8 @@ def list_voting_days(
     response.raise_for_status()
 
     days = [
-        "_".join([str(term), str(x["proceeding"]), x["date"]]) for x in response.json()
+        "_".join([str(term), str(x["proceeding"]), x["date"]])
+        for x in response.json()
     ]
 
     if filter_past:
@@ -116,25 +118,28 @@ def list_voting_days(
 
 
 def fetch_voting_day(
-    client: SejmApiClient, term: int | str, sitting: int | str, voting_date: date
+    client: SejmApiClient,
+    term: int | str,
+    sitting: int | str,
+    voting_date: date,
 ) -> pl.DataFrame:
     """Fetches voting data for given day."""
     voting_list = client.fetch_data(f"votings/{sitting}", term=term)
     voting_list.raise_for_status()
 
-    votings_sitting = pl.DataFrame(voting_list.json()).with_columns(
-        pl.col("date").str.to_datetime(format="%Y-%m-%dT%H:%M:%S")
+    votings_sitting = from_json(voting_list.json(), _VOTING_LIST_SCHEMA)
+    daily_votings_df = votings_sitting.filter(
+        pl.col("date").dt.date() == voting_date
     )
-    daily_votings_df = votings_sitting.filter(pl.col("date").dt.date() == voting_date)
 
     votings_daile_records = []
     for voting in daily_votings_df.iter_rows(named=True):
         response = client.fetch_data(
-            f"votings/{sitting}/{voting['votingNumber']}", term=term
+            f"votings/{sitting}/{voting['voting_number']}", term=term
         )
         response.raise_for_status()
         votings_daile_records.append(normalize_votes(response.json()))
 
-    df = pl.DataFrame(votings_daile_records, schema_overrides=schema_voting)
-    df = align_to_schema(df, schema_voting)
-    return df.with_columns(_loaded_at=pl.lit(datetime.now(tz=WARSAW_TZ)))
+    return from_json(votings_daile_records, schema_voting).with_columns(
+        _loaded_at=pl.lit(datetime.now(tz=WARSAW_TZ))
+    )

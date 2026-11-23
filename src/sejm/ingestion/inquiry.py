@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 from sejm.ingestion.client import SejmApiClient
 from utils.hashing import to_sha256
-from utils.polars_schema import align_to_schema
+from utils.polars_schema import from_json
 
 logger = logging.getLogger(__name__)
 
@@ -73,22 +73,6 @@ schema_inquiry = pl.Schema(
     ]
 )
 
-# Only the List/Struct columns need steering at raw dict->DataFrame construction time (some
-# rows have empty lists like `replies: []`, which polars would otherwise infer as
-# List(Null), clashing with other rows' populated List(Struct) rows in the same batch).
-# Date/Datetime columns are deliberately excluded here: the API returns those as plain
-# strings, and forcing a Date/Datetime dtype at construction time fails outright (polars
-# doesn't parse strings while appending into a typed builder - only .cast() does). Those get
-# cast from string via align_to_schema/an explicit .cast() downstream instead.
-_LIST_STRUCT_OVERRIDES = pl.Schema(
-    {
-        name: dtype
-        for name, dtype in schema_inquiry.items()
-        if isinstance(dtype, (pl.List, pl.Struct))
-    }
-)
-
-
 def fetch_inquires_list(
     client: SejmApiClient,
     kind: InquiryKind,
@@ -96,7 +80,6 @@ def fetch_inquires_list(
     modified_since: datetime | None = None,
     sent_date_from: datetime | None = None,
     sent_date_to: datetime | None = None,
-    schema_overrides: pl.Schema | None = None,
 ) -> pl.DataFrame:
 
     limit = 100
@@ -128,7 +111,7 @@ def fetch_inquires_list(
             break
         offset += limit
         logger.debug("fetched %d %s so far (term=%s)", offset, kind, term)
-    return pl.DataFrame(results, schema_overrides=schema_overrides)
+    return from_json(results, schema_inquiry)
 
 
 def fetch_inquire_text(
@@ -184,11 +167,11 @@ def fetch_inquiry_term(
                 .filter(pl.col("rel") == "body")["num"]
                 .unique()
                 .to_list()
-            ]
+            ],
+            schema={"num": pl.Int64, "body": pl.String},
         )
-        listing = listing.join(bodies, how="left", on="num")
+        listing = listing.drop("body").join(bodies, how="left", on="num")
 
-    listing = align_to_schema(listing, target_schema=schema_inquiry)
     listing = listing.with_columns(
         pl.concat_str(pl.col("num"), pl.col("term"), separator="|")
         .map_elements(function=to_sha256, return_dtype=pl.String)
@@ -211,13 +194,11 @@ def find_modified_inquiry_dates(
         kind,
         int(term),
         modified_since=modified_since,
-        schema_overrides=_LIST_STRUCT_OVERRIDES,
     )
-    if df.is_empty() or "sentDate" not in df.columns:
+    if df.is_empty():
         return []
     dates = (
-        df.filter(pl.col("sentDate").is_not_null())["sentDate"]
-        .str.to_date()
+        df.filter(pl.col("sent_date").is_not_null())["sent_date"]
         .unique()
         .to_list()
     )
