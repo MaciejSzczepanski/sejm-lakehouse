@@ -135,6 +135,46 @@ models:
         description: Short name used by the API as the club id (e.g. KO, PiS).
         data_tests: [not_null]
 
+  - name: stg_sejm__clubs_members
+    description: >
+      Club members over the whole term, including those who left, one row per term, club,
+      deputy and function held in the club. A deputy who rejoined a club has rows for each
+      membership (distinct join_date).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [deputy_key, club_id, function_appointment_date]
+    columns:
+      - name: club_member_key
+        description: Surrogate PK of `(term, deputy id, club_id, function_appointment_date)`.
+        data_tests: [unique, not_null]
+      - name: deputy_key
+        description: Deputy of the term (stg_sejm__deputies.deputy_key).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__deputies')
+                field: deputy_key
+      - name: club_id
+        description: Short name of the club (stg_sejm__clubs.club_id).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__clubs')
+                field: club_id
+      - name: leave_date
+        description: Day the deputy left the club, NULL while still a member.
+      - name: current_function_name
+        description: The deputy's current function in the club, same on all their rows.
+      - name: function_name
+        description: Function held, as worded by the API; NULL for independents (niez.).
+      - name: function_type
+        description: Function category, e.g. member, chairman, vice_chairman; NULL for some.
+      - name: function_dismissal_date
+        description: Day the function ended, NULL while still held.
+
   - name: stg_sejm__committees
     description: Committees and subcommittees, one row per term and committee code.
     data_tests:

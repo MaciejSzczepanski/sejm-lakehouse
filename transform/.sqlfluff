@@ -1,8 +1,16 @@
 [sqlfluff]
 dialect = postgres
-# jinja + dbt builtins renders ref()/source()/config() without a database connection.
+# The jinja templater renders models offline (no database, no env file), so it works in the
+# editor too. The dbt templater would need a live Postgres connection even just to compile.
 templater = jinja
 max_line_length = 100
 
 [sqlfluff:templater:jinja]
+# Dummy ref()/source()/config()/var()/is_incremental()/this.
 apply_dbt_builtins = True
+# Project macros, callable by name like in dbt.
+load_macros_from_path = macros
+# Python stand-ins for package macros: sqlfluff_libs/dbt_utils.py is exposed as `dbt_utils`.
+# A model calling a package macro that has no stub fails with "Undefined jinja template
+# variable" -> add a function there.
+library_path = sqlfluff_libs

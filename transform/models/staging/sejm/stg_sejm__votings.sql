@@ -27,5 +27,5 @@ select
     votes,
     voting_options,
     links,
-    _loaded_at as loaded_at,
+    _loaded_at as loaded_at
 from source

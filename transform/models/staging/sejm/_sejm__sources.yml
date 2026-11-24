@@ -10,6 +10,7 @@ sources:
     tables:
       - name: bilateral_groups
       - name: clubs
+      - name: clubs_members
       - name: committee_sitting_html
       - name: committees
       - name: committees_sittings

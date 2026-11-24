@@ -13,6 +13,7 @@ latest_snapshot as (
 )
 
 select
+    {{ dbt_utils.generate_surrogate_key(['source.term', 'source.id']) }} as deputy_key,
     source.term,
     source.id as deputy_id,
     source.first_name,
