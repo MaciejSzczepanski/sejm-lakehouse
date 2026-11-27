@@ -47,3 +47,29 @@ models:
         data_tests: [not_null]
       - name: list_vote
         description: Deputy's vote for the option (e.g. YES, NO); NULL when the deputy was ABSENT.
+
+  - name: int_sejm__club_voting
+    description: >
+      Vote counts per club in each voting, one row per (voting, club, vote).
+      Fact table for club-level voting behaviour (e.g. spotting ties between options).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [voting_key, club, vote]
+    columns:
+      - name: club_voting_key
+        description: Surrogate PK of `(voting_key, club, vote)`.
+        data_tests: [unique, not_null]
+      - name: voting_key
+        data_tests: [not_null]
+      - name: club
+        description: Club abbreviation as reported with the vote (e.g. KO, PiS, niez.).
+        data_tests: [not_null]
+      - name: vote
+        description: >
+          YES / NO / ABSTAIN / ABSENT for ELECTRONIC votings; for ON_LIST votings the
+          comma-separated chosen option indexes, AGAINST_ALL or ABSENT.
+        data_tests: [not_null]
+      - name: n_votes
+        description: Number of club deputies who cast this vote.
+        data_tests: [not_null]

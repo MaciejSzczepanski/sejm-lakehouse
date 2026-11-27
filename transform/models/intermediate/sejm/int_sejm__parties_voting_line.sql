@@ -1,5 +1,5 @@
-WITH votings AS (
-    SELECT * FROM {{ ref("sejm", "int_sejm__deputy_voting") }}
+WITH club_voting AS (
+    SELECT * FROM {{ ref("sejm", "int_sejm__club_voting") }}
 ),
 
 most_votes AS (
@@ -7,9 +7,8 @@ most_votes AS (
         voting_key,
         club,
         vote,
-        COUNT(*) AS n
-    FROM votings
-    GROUP BY voting_key, club, vote
+        n_votes AS n
+    FROM club_voting
 ),
 
 most_votes_no_absent AS (
@@ -17,10 +16,9 @@ most_votes_no_absent AS (
         voting_key,
         club,
         vote,
-        COUNT(*) AS n_wo_absent
-    FROM votings
+        n_votes AS n_wo_absent
+    FROM club_voting
     WHERE vote != 'ABSENT'
-    GROUP BY voting_key, club, vote
 ),
 
 -- votings fraction for each voting option
@@ -55,20 +53,20 @@ votings_fractions_no_absent AS (
 ),
 
 -- majority tie max for groups
+-- DISTINCT ON keeps the top-voted option per (voting_key, club); window functions
+-- are evaluated before it, so tie/majority flags still see the whole group.
 majority_tie_max AS (
-    SELECT
+    SELECT DISTINCT ON (voting_key, club)
         *,
         COALESCE(MAX(n) OVER (PARTITION BY voting_key, club) = n, FALSE) AS is_max_votes,
         COALESCE(COUNT(n) OVER (PARTITION BY voting_key, club, n) > 1, FALSE) AS is_tie,
         COALESCE(n / SUM(n) OVER (PARTITION BY voting_key, club) > 0.5, FALSE) AS is_majority
     FROM votings_fractions
-    QUALIFY
-        is_max_votes
-        AND ROW_NUMBER() OVER (PARTITION BY voting_key, club ORDER BY n DESC) = 1
+    ORDER BY voting_key ASC, club ASC, n DESC, vote ASC
 ),
 
 majority_tie_max_wo_absent AS (
-    SELECT
+    SELECT DISTINCT ON (voting_key, club)
         voting_key,
         club,
         vote AS vote_wo_absent,
@@ -84,14 +82,7 @@ majority_tie_max_wo_absent AS (
             > 0.5, FALSE
         ) AS is_majority_wo_absent
     FROM votings_fractions_no_absent
-    QUALIFY
-        is_max_votes_wo_absent
-        AND ROW_NUMBER()
-            OVER (
-                PARTITION BY voting_key, club ORDER BY n_wo_absent DESC
-            )
-        = 1
-
+    ORDER BY voting_key ASC, club ASC, n_wo_absent DESC, vote ASC
 )
 
 SELECT
