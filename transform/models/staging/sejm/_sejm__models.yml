@@ -266,3 +266,89 @@ models:
                 values: [interpellation, written_question]
       - name: is_duplicate
         data_tests: [not_null]
+
+  - name: stg_sejm__committee_sitting_transcripts
+    description: >
+      Parsed committee sitting records, one row per committee sitting with a published
+      record. Joint sittings of several committees share one transcript_key. Computed in
+      Python (src/sejm/derived/committee_transcripts.py).
+    columns:
+      - name: committee_sitting_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__committee_sitting_html')
+                field: committee_sitting_key
+      - name: transcript_key
+        data_tests: [not_null]
+      - name: utterances_count
+        data_tests: [not_null]
+
+  - name: stg_sejm__committee_utterances
+    description: >
+      Speaker turns of committee sitting records, one row per turn of each distinct record
+      (joint sittings once). Members of the government speak under their government title
+      only, without "poseł" or club, even when they are deputies - government_function
+      carries the title; matching them to deputies is not done here. Civil servants of
+      the ministries and KPRM are government speakers as well.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [transcript_key, utterance_number]
+    columns:
+      - name: utterance_key
+        data_tests: [unique, not_null]
+      - name: transcript_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__committee_sitting_transcripts')
+                field: transcript_key
+      - name: speaker_label
+        description: Label as published, without the trailing colon.
+        data_tests: [not_null]
+      - name: speaker_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - deputy
+                  - government
+                  - sejm_presidium
+                  - witness
+                  - legislator
+                  - senator
+                  - unidentified
+                  - other
+      - name: is_presiding
+        description: Przewodniczący/Przewodnicząca poseł - the deputy chairing the sitting.
+        data_tests: [not_null]
+      - name: club_label
+        description: Club as written in the label - not normalized (e.g. PSL-TD / PSL–TD).
+      - name: outside_committee
+        description: Deputy from outside the committee ("spoza składu Komisji/podkomisji").
+        data_tests: [not_null]
+      - name: government_function
+        description: >
+          Title of a government speaker (speaker_type = government), as in the label:
+          political - premier, wicepremier, minister, sekretarz stanu, podsekretarz stanu,
+          pełnomocnik rządu; civil service of the ministries and KPRM - dyrektor, zastępca
+          dyrektora, naczelnik, pracownik ministerstwa. NULL for everyone else.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - premier
+                  - wicepremier
+                  - minister
+                  - sekretarz stanu
+                  - podsekretarz stanu
+                  - pełnomocnik rządu
+                  - dyrektor
+                  - zastępca dyrektora
+                  - naczelnik
+                  - pracownik ministerstwa
