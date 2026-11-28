@@ -10,11 +10,12 @@ from src.sejm.ingestion.groups import (
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="bilateral_groups",
     partitions_def=term_partition,
     key_prefix="raw",
     group_name="sejm",
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
 )
 def billateral_groups(
     context: dg.AssetExecutionContext, sejm_api: SejmApiResource

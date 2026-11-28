@@ -2,7 +2,7 @@ version: 2
 
 # One staging model per source table (raw.* from the ingestion assets, derived.* from the
 # Python assets): renamed to snake_case nouns, *_at for timestamps, is_* for booleans,
-# deduplicated where the load mode can repeat rows. Nested API fields stay JSONB here; they get
+# deduplicated where the load mode can repeat rows. Nested API fields stay JSON here; they get
 # unnested downstream.
 
 models:

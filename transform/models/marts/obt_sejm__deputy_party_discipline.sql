@@ -1,11 +1,26 @@
+-- Incremental by whole sitting days, see macros/unprocessed_sitting_days.sql. Every row
+-- depends only on its own voting (the party lines are computed per voting), so the rows
+-- of new sitting days can be built without touching the rest.
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='sitting_day_key',
+    on_schema_change='fail'
+) }}
+
 WITH
 deputy_voting AS (
     SELECT
-        deputy_key,
-        voting_key,
-        vote,
-        club AS deputy_club
-    FROM {{ ref("sejm", "int_sejm__deputy_voting") }}
+        dv.deputy_key,
+        dv.voting_key,
+        dv.vote,
+        dv.club AS deputy_club,
+        dv.sitting_day_key,
+        dv.loaded_at
+    FROM {{ ref("sejm", "int_sejm__deputy_voting") }} AS dv
+    WHERE
+        TRUE
+        {{ unprocessed_sitting_days('dv') }}
 ),
 
 dates AS (
@@ -85,6 +100,8 @@ SELECT
     v.voting_day,
     v.voting_day_of_week,
     v.voting_day_name,
+    dv.sitting_day_key,
+    dv.loaded_at,
     COALESCE(pl.voting_line_majority = dv.vote, FALSE) AS is_majority_line,
     COALESCE(pl.voting_line_majority_wo_absent = dv.vote, FALSE) AS is_majority_line_wo_absent,
     COALESCE(pl.voting_line_most_votes = dv.vote, FALSE) AS is_most_votes_line,

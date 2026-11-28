@@ -1,23 +1,49 @@
+-- Incremental by whole sitting days, see macros/unprocessed_sitting_days.sql.
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='sitting_day_key',
+    on_schema_change='fail'
+) }}
+
 WITH source AS (
     SELECT
+        v.voting_key,
+        v.sitting_day_key,
+        v.loaded_at,
+        v.term,
+        v.votes,
+        v.voting_options
+    FROM {{ ref('stg_sejm__votings') }} AS v
+    WHERE
+        v.voting_kind = 'ON_LIST'
+        {{ unprocessed_sitting_days('v') }}
+),
+
+unnested_votes AS (
+    -- unnest() in the SELECT list, not CROSS JOIN UNNEST(...): DuckDB decorrelates the
+    -- lateral form into a DELIM_JOIN that hashes and joins on the whole JSON array, which
+    -- took ~80 s and ~24 GB per query on voting_day.
+    SELECT
         voting_key,
+        sitting_day_key,
+        loaded_at,
         term,
-        votes,
-        voting_options
-    FROM {{ ref('stg_sejm__votings') }} -- staging.stg_sejm__votings
-    WHERE voting_kind = 'ON_LIST'
+        UNNEST(votes::JSON[]) AS vo
+    FROM source
 ),
 
 mp_votes AS (
     SELECT
-        s.voting_key,
-        s.term,
+        voting_key,
+        sitting_day_key,
+        loaded_at,
+        term,
         vo ->> 'MP' AS mp_id,
         vo ->> 'vote' AS vote,
         vo ->> 'club' AS club,
-        NULLIF(vo -> 'listVotes', 'null'::jsonb) AS list_votes
-    FROM source AS s
-    CROSS JOIN LATERAL JSONB_ARRAY_ELEMENTS(s.votes) AS vo
+        NULLIF(vo -> 'listVotes', 'null'::JSON) AS list_votes
+    FROM unnested_votes
 ),
 
 mp_votes_w_key AS (
@@ -29,21 +55,30 @@ mp_votes_w_key AS (
 
 mp_list_votes AS (
     SELECT
-        m.voting_key,
-        m.deputy_key,
-        (lv ->> 'optionIndex')::int AS option_index,
+        voting_key,
+        deputy_key,
+        (lv ->> 'optionIndex')::INT AS option_index,
         lv ->> 'list_vote' AS list_vote
-    FROM mp_votes_w_key AS m
-    CROSS JOIN LATERAL JSONB_ARRAY_ELEMENTS(m.list_votes) AS lv
+    FROM (
+        SELECT
+            voting_key,
+            deputy_key,
+            UNNEST(list_votes::JSON[]) AS lv
+        FROM mp_votes_w_key
+    ) AS m
 ),
 
 all_options AS (
     SELECT
-        s.voting_key,
-        (opt ->> 'optionIndex')::int AS option_index,
+        voting_key,
+        (opt ->> 'optionIndex')::INT AS option_index,
         opt ->> 'option' AS option_txt
-    FROM source AS s
-    CROSS JOIN LATERAL JSONB_ARRAY_ELEMENTS(s.voting_options) AS opt
+    FROM (
+        SELECT
+            voting_key,
+            UNNEST(voting_options::JSON[]) AS opt
+        FROM source
+    ) AS s
 )
 
 SELECT
@@ -62,7 +97,9 @@ SELECT
     m.vote,
     o.option_index,
     o.option_txt,
-    lv.list_vote
+    lv.list_vote,
+    m.sitting_day_key,
+    m.loaded_at
 FROM mp_votes_w_key AS m
 INNER JOIN all_options AS o
     ON m.voting_key = o.voting_key

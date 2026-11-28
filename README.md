@@ -4,21 +4,21 @@
 
 - `src/mpwi_ai_1_1/` — logika biznesowa, niezależna od frameworka orkiestracji.
 - `orchestration/` — kod Dagstera (assety, definicje, konfiguracja wdrożenia), który wywołuje logikę z `src/`.
-- `transform/` — projekt dbt (modele SQL na bazie `warehouse`), widoczny w Dagsterze jako assety.
+- `transform/` — projekt dbt (modele SQL na hurtowni DuckLake), widoczny w Dagsterze jako assety.
 
 ## dbt (`transform/`)
 
-Warstwy i schematy w bazie `warehouse`:
+Warstwy i schematy w hurtowni (DuckLake, katalog `lake`):
 
 | schemat | kto zarządza | co zawiera |
 |---|---|---|
-| `raw` | alembic + assety Pythonowe | dane z API (źródło dbt `source('raw', …)`) |
-| `derived` | alembic + assety Pythonowe | wyliczenia w Pythonie, np. duplikaty interpelacji (źródło dbt `source('derived', …)`) |
+| `raw` | migracje lake + assety Pythonowe | dane z API (źródło dbt `source('raw', …)`) |
+| `derived` | migracje lake + assety Pythonowe | wyliczenia w Pythonie, np. duplikaty interpelacji (źródło dbt `source('derived', …)`) |
 | `staging` | dbt (`models/staging/`, widoki) | 1:1 ze źródłem (`raw` i `derived`): nazwy, typy, czyszczenie |
-| `int` | dbt (`models/intermediate/`, widoki) | modele `int_` między staging a marts |
-| `marts` | dbt (`models/marts/`, tabele) | modele analityczne |
+| `int` | dbt (`models/intermediate/`, widoki; głosy posłów jako tabele incremental) | modele `int_` między staging a marts |
+| `marts` | dbt (`models/marts/`, tabele, część incremental) | modele analityczne |
 
-Podział idzie po właścicielu: schemat należy albo do alembica i Dagstera, albo do dbt. Wszystko, co
+Podział idzie po właścicielu: schemat należy albo do migracji lake i Dagstera, albo do dbt. Wszystko, co
 nie powstaje w dbt, jest dla dbt źródłem, także tabele policzone w Pythonie. `source()` występuje tylko
 w `models/staging/`, więc modele niżej nie rozróżniają, czy dane przyszły z API, czy z Pythona.
 
@@ -28,19 +28,69 @@ ingestii, a testy dbt widać jako asset checks.
 
 ```bash
 make dbt ARGS=deps                      # po zmianie packages.yml
-make dbt ARGS="build -s staging"        # dbt z hosta (localhost:PG_HOST_PORT), domyślnie `build`
+make dbt ARGS="build -s staging"        # dbt z hosta (katalog na localhost:PG_HOST_PORT), domyślnie `build`
 make dbt ARGS="show -s stg_sejm__prints"
 make dbt-reload                         # Dagster przeparsowuje projekt i widzi nowe/zmienione modele
 ```
 
-Profil (`transform/profiles.yml`) bierze połączenie z tych samych `WAREHOUSE_PG_*` co alembic. W kontenerze
-`orchestration-code` artefakty dbt (manifest, `dbt_packages`, logi) lądują w `/tmp/dbt`, poza bind mountem.
+Profil (`transform/profiles.yml`, adapter `dbt-duckdb`) bierze połączenie z tych samych `DUCKLAKE_*` co
+Dagster. W kontenerze `orchestration-code` artefakty dbt (manifest, `dbt_packages`, logi) lądują w
+`/tmp/dbt`, poza bind mountem.
+
+Pamięć dbt ogranicza `DBT_DUCKDB_MEMORY_LIMIT` (domyślnie `4GB`, dla wszystkich wątków dbt razem). Powyżej
+limitu DuckDB zrzuca joiny i agregacje do `DBT_DUCKDB_TEMP_DIRECTORY` (domyślnie `/tmp/dbt-duckdb`).
+
+### Modele incremental (głosowania)
+
+`int_sejm__deputy_voting_electronic`, `int_sejm__deputy_voting_list` i `obt_sejm__deputy_party_discipline`
+przetwarzają tylko dni posiedzeń, których jeszcze nie widziały: nowe albo załadowane ponownie od
+poprzedniego uruchomienia. Dzień rozpoznają po parze `(sitting_day_key, loaded_at)`, a jego stare wiersze
+podmieniają w całości (`delete+insert`). Szczegóły są w `macros/unprocessed_sitting_days.sql`.
+`int_sejm__club_voting` i `int_sejm__parties_voting_line` są małe i przeliczają się w całości.
+
+Pełne przebudowanie jest potrzebne po zmianie logiki modelu albo po usunięciu dnia z `raw`. Przebuduj
+wtedy model razem ze wszystkim, co od niego zależy:
+
+```bash
+make dbt ARGS="build --full-refresh -s int_sejm__deputy_voting_electronic+ int_sejm__deputy_voting_list+"
+```
+
+## Hurtownia: DuckDB + DuckLake
+
+Dane hurtowni to pliki Parquet w `data/ducklake/`. Katalog DuckLake (które pliki tworzą którą wersję
+tabeli) leży w bazie `ducklake` w Postgresie. Każdy proces (run Dagstera, dbt, notebook) otwiera własne
+DuckDB w pamięci i podpina lake jako katalog `lake` (`src/utils/db.py`, `connect_lake()`), więc wielu
+piszących naraz to nie problem: DuckLake ponawia commit, który zderzył się z innym.
+
+Katalog jest w Postgresie, a nie w SQLite ani w pliku DuckDB, bo runy Dagstera to osobne procesy (plik
+DuckDB pozwala pisać tylko jednemu), backfille i dbt (`threads: 4`) piszą równolegle, a Postgres i tak
+działa dla Dagstera.
+
+Ograniczenia DuckLake, o których trzeba pamiętać:
+- brak kluczy głównych, `UNIQUE`, indeksów i sekwencji. Unikalność pilnuje IO manager (w jednej transakcji
+  usuwa wiersze partycji lub klucza i wstawia nowe), a sprawdzają ją testy dbt;
+- katalog zapisuje bezwzględne ścieżki plików, więc `DUCKLAKE_DATA_PATH` musi wskazywać `<repo>/data/ducklake`
+  (sprawdza to `make`), a kontenery montują ten katalog pod tą samą ścieżką;
+- kontenery, które piszą do `data/`, działają z UID hosta (`make up` przekazuje go do compose i przejmuje
+  pliki zostawione przez starsze kontenery uruchamiane jako root).
+
+```bash
+make lake-sql                   # CLI duckdb z podpiętym lake, np. `from raw.deputies limit 5;`
+```
+
+Z Pythona (notebook, skrypt):
+
+```python
+from utils.db import connect_lake   # wymaga zmiennych DUCKLAKE_* (np. uv run --env-file .env.dev)
+con = connect_lake()
+con.sql("from staging.stg_sejm__prints limit 5").pl()
+```
 
 ## Uruchomienie (Dagster + Postgres w Dockerze)
 
 ```bash
 cp .env.example .env.dev   # i ustaw prawdziwe hasła (bez znaku `$` - compose go interpoluje)
-make up                    # build + start; migracje alembic wykonują się automatycznie
+make up                    # build + start; migracje lake wykonują się automatycznie
 make help                  # cele, zmienne i przykłady
 ```
 
@@ -49,39 +99,64 @@ Cała konfiguracja pochodzi z `.env.dev`. Inny plik można wskazać przez `make 
 UI Dagstera będzie dostępne pod adresem [http://localhost:3000](http://localhost:3000).
 
 Architektura:
-- `postgres`: jeden silnik i dwie bazy, każda z własną rolą:
+- `postgres`: tylko metadane, dwie bazy, każda z własną rolą:
   - `dagster` (run/event-log/schedule storage),
-  - `warehouse` (dane aplikacji, schemat zarządzany przez alembic).
+  - `ducklake` (katalog DuckLake; same dane są w `data/ducklake/`).
 
   Role i bazy tworzy `docker/postgres/initdb/10-create-databases.sh`.
-- `migrate`: jednorazowe `alembic upgrade head`. `orchestration-code` startuje dopiero po jego sukcesie.
+- `migrate`: jednorazowe `python -m sejm.lake.migrate upgrade`. `orchestration-code` startuje dopiero po
+  jego sukcesie.
 - `orchestration-code`: serwer gRPC serwujący kod z `orchestration/`.
 - `dagster-webserver` i `dagster-daemon`.
 
-### Migracje (baza `warehouse`)
+### Migracje (schematy `raw` i `derived` w lake)
+
+Migracje to pliki SQL `src/sejm/lake/migrations/NNNN_opis.sql`, wykonywane po kolei, każdy w osobnej
+transakcji, i zapisywane w `meta.schema_migrations`. Downgrade'u nie ma: zmianę cofa się nową migracją.
 
 ```bash
-make db-upgrade                 # do head (lub REV=<rewizja>)
-make db-downgrade REV=-1        # REV jest wymagany: -1, <rewizja>, base
-make db-revision MSG="opis"     # nowy plik w src/sejm/db/versions/
-make db-current                 # aktualna wersja
-make db-history                 # historia rewizji
+make db-upgrade                 # wykonaj brakujące migracje
+make db-revision MSG="opis"     # nowy pusty plik w src/sejm/lake/migrations/
+make db-current                 # ostatnia wykonana migracja
+make db-history                 # wszystkie migracje: wykonane i oczekujące
 ```
+
+### Przeniesienie danych ze starej bazy `warehouse`
+
+Jednorazowo, dopóki w `.env.dev` są jeszcze zmienne `WAREHOUSE_PG_*` starej hurtowni na Postgresie:
+
+```bash
+make up                         # tworzy bazę ducklake i schemat lake (pierwszy raz: najpierw make db-bootstrap)
+make lake-import                # kopiuje raw/derived i porównuje liczby wierszy (ARGS=--truncate nadpisuje)
+make dbt                        # przebudowa staging/int/marts w lake
+```
+
+Po sprawdzeniu danych można usunąć bazę `warehouse` (`DROP DATABASE` jako superuser) i zmienne
+`WAREHOUSE_PG_*` z pliku env.
 
 ### Zrzut i wczytanie baz
 
 ```bash
-make db-dump                    # obie bazy -> backups/<db>_<timestamp>.dump
-make db-dump DB=warehouse       # tylko jedna
-make db-restore DB=warehouse FILE=backups/warehouse_….dump   # na czas restore zatrzymuje Dagstera
+make db-dump                    # ducklake + dagster -> backups/<db>_<timestamp>.dump
+make db-dump DB=ducklake        # tylko jedna
+make db-restore DB=dagster FILE=backups/dagster_….dump   # na czas restore zatrzymuje Dagstera
 make psql DB=dagster            # interaktywny psql
+```
+
+Zrzut `ducklake` to tylko katalog. Pełna kopia hurtowni to ten zrzut plus `data/ducklake/`, zrobione,
+gdy nic nie pisze (Dagster zatrzymany, Postgres działa):
+
+```bash
+docker compose --env-file .env.dev stop dagster-webserver dagster-daemon orchestration-code
+make db-dump DB=ducklake && tar czf backups/lake_$(date +%Y%m%d).tgz data/ducklake
+make up
 ```
 
 ### Istniejący wolumen sprzed podziału na dwie bazy
 
 Skrypt init uruchamia się tylko na pustym `data/postgres/pgdata`. Masz dwie możliwości:
 - usunąć `data/postgres/pgdata` i wykonać `make up`,
-- ustawić w `.env.dev` `POSTGRES_USER`/`POSTGRES_PASSWORD` na dane dotychczasowego superusera, a następnie wykonać `docker compose --env-file .env.dev up -d postgres && make db-bootstrap && make up`. `db-bootstrap` jest idempotentny i tworzy brakujące role oraz bazy. Robimy go przed `make up`, bo bez roli `warehouse` serwis `migrate` się nie powiedzie.
+- ustawić w `.env.dev` `POSTGRES_USER`/`POSTGRES_PASSWORD` na dane dotychczasowego superusera, a następnie wykonać `docker compose --env-file .env.dev up -d postgres && make db-bootstrap && make up`. `db-bootstrap` jest idempotentny i tworzy brakujące role oraz bazy. Robimy go przed `make up`, bo bez roli `ducklake` serwis `migrate` się nie powiedzie.
 
 ## Rozwój lokalny (bez Dockera)
 

@@ -6,12 +6,13 @@ from src.sejm.ingestion.statements import fetch_statements_for_day
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="statements",
     group_name="sejm",
     key_prefix="raw",
     partitions_def=sitting_day_partition,
-    io_manager_key="postgres_io_manager",
-    metadata={"postgres_column_renames": {"statement": "text_raw"}},
+    io_manager_key="lake_io_manager",
+    metadata={"column_renames": {"statement": "text_raw"}},
     op_tags={"dagster/concurency_key": "sejm_api"},
 )
 def statements(

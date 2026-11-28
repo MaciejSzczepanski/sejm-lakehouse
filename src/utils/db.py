@@ -1,19 +1,78 @@
+"""Connections to the DuckLake warehouse.
+
+Data lives in Parquet files under DUCKLAKE_DATA_PATH; the catalog (which files make up which
+table version) lives in a Postgres database given by DUCKLAKE_PG_HOST/PORT/USERNAME/PASSWORD/DB.
+Every process opens its own in-memory DuckDB and attaches the lake as `lake`, so many
+processes (Dagster run workers, the code server, dbt, a notebook) can read and write at once -
+DuckLake retries a commit that conflicts with a concurrent one.
+
+The catalog records absolute file paths, so DUCKLAKE_DATA_PATH must point at the same
+directory, under the same path, for every client (docker-compose.yml mounts it that way).
+"""
+
 import os
 
-from sqlalchemy.engine import URL
+import duckdb
+
+LAKE = "lake"
 
 
-def build_database_url(prefix: str = "WAREHOUSE_PG") -> str:
-    """SQLAlchemy URL from {prefix}_HOST/PORT/USERNAME/PASSWORD/DB environment variables.
+def sql_literal(value: str) -> str:
+    """Single-quoted SQL string literal."""
+    return "'" + value.replace("'", "''") + "'"
 
-    URL.create escapes special characters in the password, so no manual quoting is needed.
-    """
-    url = URL.create(
-        "postgresql+psycopg",
-        username=os.environ[f"{prefix}_USERNAME"],
-        password=os.environ[f"{prefix}_PASSWORD"],
-        host=os.environ.get(f"{prefix}_HOST", "localhost"),
-        port=int(os.environ.get(f"{prefix}_PORT", "5432")),
-        database=os.environ[f"{prefix}_DB"],
-    )
-    return url.render_as_string(hide_password=False)
+
+# Postgres secret holding the catalog connection; ATTACH points DuckLake at it with
+# META_SECRET, so the password never has to be escaped into a libpq conninfo string.
+# transform/profiles.yml creates the same secret for dbt.
+CATALOG_SECRET = "ducklake_catalog"
+
+
+def _catalog_secret_sql(prefix: str) -> str:
+    params = {
+        "HOST": os.environ.get(f"{prefix}_HOST", "localhost"),
+        "PORT": os.environ.get(f"{prefix}_PORT", "5432"),
+        "DATABASE": os.environ[f"{prefix}_DB"],
+        "USER": os.environ[f"{prefix}_USERNAME"],
+        "PASSWORD": os.environ[f"{prefix}_PASSWORD"],
+    }
+    rendered = ", ".join(f"{k} {sql_literal(v)}" for k, v in params.items())
+    return f"CREATE OR REPLACE SECRET {CATALOG_SECRET} (TYPE postgres, {rendered})"
+
+
+def data_path() -> str:
+    path = os.environ["DUCKLAKE_DATA_PATH"]
+    if not os.path.isabs(path):
+        raise ValueError(
+            f"DUCKLAKE_DATA_PATH must be absolute (the catalog stores file paths): {path!r}"
+        )
+    return path.rstrip("/") + "/"
+
+
+def lake_init_sql(prefix: str = "DUCKLAKE_PG") -> list[str]:
+    """Statements that attach the lake as `lake` and make it the default catalog, so
+    `raw.deputies` resolves to `lake.raw.deputies`. Needs the ducklake and postgres
+    extensions loaded. `make lake-sql` feeds them to the duckdb CLI."""
+    return [
+        _catalog_secret_sql(prefix),
+        (
+            f"ATTACH 'ducklake:postgres:' AS {LAKE} (DATA_PATH {sql_literal(data_path())}, "
+            f"META_SECRET {sql_literal(CATALOG_SECRET)})"
+        ),
+        f"USE {LAKE}",
+    ]
+
+
+def connect_lake(prefix: str = "DUCKLAKE_PG") -> duckdb.DuckDBPyConnection:
+    """In-memory DuckDB with the lake attached (see lake_init_sql)."""
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD ducklake; LOAD postgres;")
+    except duckdb.Error:
+        # Not pre-installed (host venv); the Docker image installs them at build time.
+        con.execute(
+            "INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;"
+        )
+    for statement in lake_init_sql(prefix):
+        con.execute(statement)
+    return con

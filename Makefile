@@ -1,21 +1,30 @@
-# Stack, alembic migrations and database dumps. `make` (or `make help`) lists the targets.
+# Stack, lake migrations and database dumps. `make` (or `make help`) lists the targets.
 # Every target reads its configuration from ENV_FILE, e.g. `make up ENV_FILE=.env.prod`.
+#
+# Warehouse data is DuckLake: Parquet files under data/ducklake (DUCKLAKE_DATA_PATH) plus a
+# catalog in the `ducklake` Postgres database. Postgres also holds Dagster's instance storage.
 
 ENV_FILE ?= .env.dev
-COMPOSE  := ENV_FILE=$(ENV_FILE) docker compose --env-file $(ENV_FILE)
-ALEMBIC  := $(COMPOSE) run --rm migrate alembic -c src/sejm/db/alembic.ini
-# dbt runs on the host (local venv) against the published Postgres port; the env file's
-# WAREHOUSE_PG_HOST/PORT are the host-side values.
+HOST_UID := $(shell id -u)
+HOST_GID := $(shell id -g)
+COMPOSE  := ENV_FILE=$(ENV_FILE) HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
+            docker compose --env-file $(ENV_FILE)
+MIGRATE  := $(COMPOSE) run --rm migrate python -m sejm.lake.migrate
+# Host-side tools (dbt, lake-import, lake-sql) use the local venv against the published
+# Postgres port; the env file's DUCKLAKE_PG_HOST/PORT are the host-side values.
+HOST_PY  := PYTHONPATH=src uv run --env-file $(ENV_FILE) python
 DBT      := DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run --env-file $(ENV_FILE) dbt
 
-DATABASES        := warehouse dagster
+# Databases of the Postgres cluster. warehouse is the pre-DuckLake warehouse, kept only until
+# `make lake-import` has copied it; DB=all leaves it out.
+DATABASES        := ducklake dagster
+ALL_DATABASES    := $(DATABASES) warehouse
 DAGSTER_SERVICES := dagster-webserver dagster-daemon orchestration-code
 BACKUP_DIR       ?= backups
 DB               ?= all
-REV              ?=
 space            := $(subst ,, )
-# Maps DB=warehouse|dagster onto the WAREHOUSE_PG_*/DAGSTER_PG_* variables of the env file.
-DB_PREFIX         = $(shell echo $(DB) | tr a-z A-Z)_PG
+# Maps DB=ducklake|dagster|warehouse onto the <DB>_PG_* variables of the env file.
+DB_PREFIX        = $(shell echo $(DB) | tr a-z A-Z)_PG
 # DB=all expands to every database, anything else to itself.
 SELECTED_DBS      = $(if $(filter all,$(DB)),$(DATABASES),$(DB))
 
@@ -26,8 +35,9 @@ define confirm
 endef
 
 .DEFAULT_GOAL := help
-.PHONY: help env-check up down build logs ps \
-        db-bootstrap db-upgrade db-downgrade db-revision db-current db-history \
+.PHONY: help env-check data-perms up down build logs ps \
+        db-bootstrap db-upgrade db-revision db-current db-history \
+        lake-import lake-sql \
         db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-reload
 
 ##@ General
@@ -40,8 +50,7 @@ help: ## Show this help: targets, variables and examples
 	@printf "\n\033[1mVariables\033[0m\n"
 	@printf "  \033[33m%-14s\033[0m %s\n" \
 		"ENV_FILE" "env file with the configuration (current: $(ENV_FILE))" \
-		"DB" "database: $(subst $(space),|,$(DATABASES)); db-dump also takes all (default)" \
-		"REV" "alembic revision: head, -1, base, <id> (db-upgrade defaults to head)" \
+		"DB" "database: $(subst $(space),|,$(ALL_DATABASES)); db-dump also takes all (default)" \
 		"MSG" "message for db-revision" \
 		"FILE" "dump file for db-restore" \
 		"ARGS" "arguments for dbt, e.g. ARGS=\"build -s stg_sejm__prints\"" \
@@ -51,22 +60,35 @@ help: ## Show this help: targets, variables and examples
 	@printf "\n\033[1mExamples\033[0m\n"
 	@printf "  %s\n" \
 		"make up" \
-		"make db-downgrade REV=-1" \
 		"make dbt ARGS=\"build -s staging\"" \
 		"make db-revision MSG=\"add votes table\"" \
-		"make db-dump DB=warehouse" \
-		"make db-restore DB=warehouse FILE=backups/warehouse_20261026_120000.dump" \
+		"make lake-sql" \
+		"make db-dump DB=ducklake" \
+		"make db-restore DB=dagster FILE=backups/dagster_20261026_120000.dump" \
 		"make psql DB=dagster" \
 		"make logs SERVICE=migrate" \
-		"make db-reset DB=warehouse"
+		"make db-reset DB=ducklake"
 	@echo
 
 env-check:
 	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) missing - cp .env.example $(ENV_FILE)"; exit 1; }
+	@# Host tools write where DUCKLAKE_DATA_PATH says, containers write to ./data/ducklake
+	@# mounted at that path: anything else would split the lake in two.
+	@grep -q "^DUCKLAKE_DATA_PATH=[\"']\?$(CURDIR)/data/ducklake/\?[\"']\?$$" $(ENV_FILE) || { \
+		echo "$(ENV_FILE): set DUCKLAKE_DATA_PATH=$(CURDIR)/data/ducklake"; exit 1; }
+
+# Containers that write to the working tree run as the host user; files earlier root-run
+# containers left behind (Dagster data, dagster-dbt's lock file in transform/) are handed over
+# to it - from a container, as they are root-owned.
+data-perms:
+	@docker run --rm -v "$(CURDIR)/data:/data" -v "$(CURDIR)/transform:/transform" postgres:17 \
+		sh -c 'chown -R $(HOST_UID):$(HOST_GID) /data/dagster /data/ducklake && \
+			find /transform -maxdepth 1 -name "*.concurrent-update-lock" \
+				-exec chown $(HOST_UID):$(HOST_GID) {} +'
 
 ##@ Stack
 
-up: env-check ## Build and start the stack (runs alembic upgrade head first)
+up: env-check data-perms ## Build and start the stack (applies pending lake migrations first)
 	$(COMPOSE) up -d --build
 
 down: env-check ## Stop and remove the containers
@@ -81,28 +103,34 @@ logs: env-check ## Follow logs (SERVICE=<name> for one service)
 ps: env-check ## Container status
 	$(COMPOSE) ps -a
 
-##@ Migrations (warehouse database)
+##@ Lake (DuckLake warehouse)
 
 db-bootstrap: env-check ## Create missing roles/databases on an existing data volume
+	@# The container reads the env file only when it is created: `up` recreates it if the
+	@# env file changed since, so the script sees newly added *_PG_* variables.
+	$(COMPOSE) up -d --wait postgres
 	$(COMPOSE) exec postgres bash /docker-entrypoint-initdb.d/10-create-databases.sh
 
-db-upgrade: env-check ## alembic upgrade (REV=head by default)
-	$(ALEMBIC) upgrade $(or $(REV),head)
+db-upgrade: env-check ## Apply pending migrations from src/sejm/lake/migrations
+	$(MIGRATE) upgrade
 
-db-downgrade: env-check ## alembic downgrade REV=<-1|revision|base> (REV is required)
-	@test -n "$(REV)" || { echo "REV is required, e.g. make db-downgrade REV=-1"; exit 1; }
-	$(ALEMBIC) downgrade $(REV)
-
-db-revision: env-check ## New empty migration: MSG="describe the change"
+db-revision: ## New empty SQL migration: MSG="describe the change"
 	@test -n "$(MSG)" || { echo 'MSG is required, e.g. make db-revision MSG="add votes table"'; exit 1; }
-	$(COMPOSE) run --rm --user $$(id -u):$$(id -g) migrate \
-		alembic -c src/sejm/db/alembic.ini revision -m "$(MSG)"
+	PYTHONPATH=src uv run python -m sejm.lake.migrate new "$(MSG)"
 
-db-current: env-check ## Current alembic revision
-	$(ALEMBIC) current
+db-current: env-check ## Last applied lake migration
+	$(MIGRATE) current
 
-db-history: env-check ## Alembic revision history
-	$(ALEMBIC) history --verbose
+db-history: env-check ## Lake migrations, applied or pending
+	$(MIGRATE) history
+
+lake-import: env-check ## One-off copy of the old warehouse DB (WAREHOUSE_PG_*) into the lake; ARGS=--truncate
+	$(HOST_PY) -m sejm.lake.copy_from_postgres $(ARGS)
+
+lake-sql: env-check ## Interactive duckdb CLI with the lake attached (default catalog)
+	@bash -c 'duckdb -init <($(HOST_PY) -c "from utils.db import lake_init_sql; \
+		print(\"INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;\"); \
+		print(\";\n\".join(lake_init_sql()) + \";\")")'
 
 ##@ dbt (transform/)
 
@@ -116,11 +144,13 @@ dbt-reload: env-check ## Re-parse transform/ in the code server so Dagster sees 
 ##@ Dumps
 
 _require-single-db:
-	@case "$(DB)" in warehouse|dagster) ;; \
-		*) echo "DB must be one of: $(DATABASES) (got '$(DB)')"; exit 1;; esac
+	@case " $(ALL_DATABASES) " in *" $(DB) "*) ;; \
+		*) echo "DB must be one of: $(ALL_DATABASES) (got '$(DB)')"; exit 1;; esac
 
+# DB=ducklake dumps the catalog only: a full lake backup is that dump plus data/ducklake,
+# both taken while Dagster is stopped (see README).
 ifeq ($(DB),all)
-db-dump: env-check ## Dump to BACKUP_DIR (DB=all|warehouse|dagster, default all)
+db-dump: env-check ## Dump to BACKUP_DIR (DB=all|ducklake|dagster|warehouse, default all)
 	@for db in $(DATABASES); do $(MAKE) --no-print-directory db-dump DB=$$db || exit 1; done
 else
 db-dump: env-check _require-single-db
@@ -130,22 +160,22 @@ db-dump: env-check _require-single-db
 		&& echo "$(DB) -> $$file" || { rm -f $$file; exit 1; }
 endif
 
-db-restore: env-check _require-single-db ## Restore DB=warehouse|dagster FILE=<dump> (stops Dagster meanwhile)
+db-restore: env-check _require-single-db ## Restore DB=ducklake|dagster|warehouse FILE=<dump> (stops Dagster meanwhile)
 	@test -f "$(FILE)" || { echo "FILE=<path to .dump> is required"; exit 1; }
 	$(COMPOSE) stop $(DAGSTER_SERVICES)
 	$(COMPOSE) exec -T postgres sh -c 'pg_restore -U "$$POSTGRES_USER" --clean --if-exists \
 		--no-owner --role="$$$(DB_PREFIX)_USERNAME" -d "$$$(DB_PREFIX)_DB"' < $(FILE); \
 	status=$$?; $(COMPOSE) start $(DAGSTER_SERVICES); exit $$status
 
-psql: env-check _require-single-db ## Interactive psql: DB=warehouse|dagster
+psql: env-check _require-single-db ## Interactive psql: DB=ducklake|dagster|warehouse
 	$(COMPOSE) exec postgres sh -c 'psql -U "$$$(DB_PREFIX)_USERNAME" -d "$$$(DB_PREFIX)_DB"'
 
 ##@ Reset
 
-db-reset: env-check ## Drop + recreate databases, then migrate (DB=all|warehouse|dagster, default all)
-	@case "$(DB)" in all|warehouse|dagster) ;; \
+db-reset: env-check ## Drop + recreate databases, then migrate (DB=all|ducklake|dagster, default all)
+	@case "$(DB)" in all|ducklake|dagster) ;; \
 		*) echo "DB must be one of: all $(DATABASES) (got '$(DB)')"; exit 1;; esac
-	$(call confirm,All data in: $(SELECTED_DBS) will be DELETED.)
+	$(call confirm,All data in: $(SELECTED_DBS) will be DELETED$(if $(filter ducklake,$(SELECTED_DBS)), (with the Parquet files in data/ducklake)).)
 	@running=$$($(COMPOSE) ps -q --status running $(DAGSTER_SERVICES)); \
 	$(COMPOSE) stop $(DAGSTER_SERVICES) && \
 	dropped=1 && for db in $(SELECTED_DBS); do \
@@ -153,15 +183,19 @@ db-reset: env-check ## Drop + recreate databases, then migrate (DB=all|warehouse
 		$(COMPOSE) exec -T postgres bash -s -- $$(echo $$db | tr a-z A-Z) \
 			< docker/postgres/drop-database.sh || { dropped=0; break; }; \
 	done && [ "$$dropped" = 1 ] && \
+	$(if $(filter ducklake,$(SELECTED_DBS)),find data/ducklake -mindepth 1 ! -name .gitkeep -delete &&) \
 	$(COMPOSE) exec -T postgres bash /docker-entrypoint-initdb.d/10-create-databases.sh && \
-	$(ALEMBIC) upgrade head; \
+	$(MIGRATE) upgrade; \
 	status=$$?; \
 	if [ -n "$$running" ]; then $(COMPOSE) start $(DAGSTER_SERVICES); fi; \
 	exit $$status
 
-db-wipe: env-check ## Delete the whole Postgres data dir; next `make up` re-inits from ENV_FILE
-	$(call confirm,The ENTIRE Postgres cluster (data/postgres/pgdata) will be DELETED.)
+db-wipe: env-check ## Delete the whole Postgres data dir and the lake files; next `make up` re-inits
+	$(call confirm,The ENTIRE Postgres cluster (data/postgres/pgdata) and all lake files (data/ducklake) will be DELETED.)
 	$(COMPOSE) down
 	@# The data dir belongs to the container's postgres uid, so delete it from a container.
 	docker run --rm -v "$(CURDIR)/data/postgres:/data" postgres:17 rm -rf /data/pgdata
+	@# Without the catalog the Parquet files are unreachable.
+	docker run --rm -v "$(CURDIR)/data/ducklake:/data" postgres:17 \
+		find /data -mindepth 1 ! -name .gitkeep -delete
 	@echo "Wiped. Run 'make up' to initialise a fresh cluster."

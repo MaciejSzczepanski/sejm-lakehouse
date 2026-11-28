@@ -3,11 +3,23 @@
 
 # Inside the compose network every service reaches Postgres as postgres:5432; the
 # *_HOST/*_PORT values in the env file are for host-side tooling (localhost:PG_HOST_PORT).
+# Postgres holds only metadata: Dagster's instance storage and the DuckLake catalog. The
+# warehouse data itself is Parquet under ./data/ducklake.
 x-pg-in-network: &pg-in-network
   DAGSTER_PG_HOST: postgres
   DAGSTER_PG_PORT: "5432"
-  WAREHOUSE_PG_HOST: postgres
-  WAREHOUSE_PG_PORT: "5432"
+  DUCKLAKE_PG_HOST: postgres
+  DUCKLAKE_PG_PORT: "5432"
+  DUCKLAKE_DATA_PATH: ${DUCKLAKE_DATA_PATH}
+
+# The DuckLake catalog stores absolute file paths, so the data directory is mounted at the
+# same absolute path it has on the host (DUCKLAKE_DATA_PATH): files written here and by
+# dbt/notebooks on the host then resolve the same way.
+x-lake-volume: &lake-volume ./data/ducklake:${DUCKLAKE_DATA_PATH:?set DUCKLAKE_DATA_PATH in the env file}
+
+# Services that write lake files run as the host user (the Makefile passes HOST_UID/HOST_GID),
+# so host-side dbt can add files to the same table directories.
+x-host-user: &host-user "${HOST_UID:-1000}:${HOST_GID:-1000}"
 
 x-env-file: &env-file
   - ${ENV_FILE:-.env.dev}
@@ -23,7 +35,7 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
-    # POSTGRES_USER/POSTGRES_PASSWORD (superuser) plus the DAGSTER_PG_*/WAREHOUSE_PG_* role and
+    # POSTGRES_USER/POSTGRES_PASSWORD (superuser) plus the DAGSTER_PG_*/DUCKLAKE_PG_* role and
     # database names the init script needs.
     env_file: *env-file
     volumes:
@@ -39,25 +51,26 @@ services:
       timeout: 5s
       retries: 5
 
-  # One-shot: brings the warehouse database to alembic head. orchestration-code waits for it to
-  # exit successfully, so the stack never runs against an unmigrated schema.
+  # One-shot: applies pending lake migrations (src/sejm/lake/migrations). orchestration-code
+  # waits for it to exit successfully, so the stack never runs against an unmigrated schema.
   migrate:
     <<: *dagster-base
     build:
       context: .
       dockerfile: orchestration/docker/code-server.Dockerfile
     restart: "no"
+    user: *host-user
     environment:
       <<: *pg-in-network
-      # src/ is bind-mounted from the host; don't leave root-owned __pycache__ there.
+      # src/ is bind-mounted from the host; don't leave __pycache__ there.
       PYTHONDONTWRITEBYTECODE: "1"
-    command: [ "alembic", "-c", "src/sejm/db/alembic.ini", "upgrade", "head" ]
+    command: [ "python", "-m", "sejm.lake.migrate", "upgrade" ]
     healthcheck:
       disable: true
     volumes:
-      # Host src/ so `make db-revision` writes new revisions to the working tree and
-      # fresh migrations run without rebuilding the image.
+      # Host src/ so fresh migrations run without rebuilding the image.
       - ./src:/app/src
+      - *lake-volume
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,12 +80,12 @@ services:
     build:
       context: .
       dockerfile: orchestration/docker/code-server.Dockerfile
+    user: *host-user
     environment:
       <<: *pg-in-network
-      # src/ and orchestration/ are bind-mounted from the host; don't leave root-owned
-      # __pycache__ there.
+      # src/ and orchestration/ are bind-mounted from the host; don't leave __pycache__ there.
       PYTHONDONTWRITEBYTECODE: "1"
-      # Same reason for transform/: manifest, per-run target dirs, packages and logs go to
+      # Same for transform/: manifest, per-run target dirs, packages and logs go to
       # container-local /tmp/dbt instead (wiped on container recreate, re-parsed on load).
       DBT_TARGET_PATH: /tmp/dbt/target
       DBT_PACKAGES_INSTALL_PATH: /tmp/dbt/dbt_packages
@@ -84,6 +97,7 @@ services:
       - ./src:/app/src
       - ./orchestration:/app/orchestration
       - ./transform:/app/transform
+      - *lake-volume
     expose:
       - "4000"
     depends_on:

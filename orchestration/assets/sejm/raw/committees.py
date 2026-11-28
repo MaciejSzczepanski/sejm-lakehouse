@@ -3,10 +3,9 @@ from zoneinfo import ZoneInfo
 
 import dagster as dg
 import polars as pl
-import sqlalchemy as sa
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import PostgresResource, SejmApiResource
+from orchestration.resources import DuckLakeResource, SejmApiResource
 from src.sejm.ingestion.committees import (
     fetch_committee_details,
     fetch_committee_html,
@@ -41,8 +40,9 @@ class CommitteeSittingHtmlConfig(dg.Config):
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="committees",
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     group_name="sejm",
     key_prefix="raw",
     partitions_def=term_partition,
@@ -71,8 +71,9 @@ def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="committees_sittings",
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     group_name="sejm",
     key_prefix="raw",
     partitions_def=term_partition,
@@ -81,21 +82,18 @@ def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 def commmittes_sittings(
     context: dg.AssetExecutionContext,
     sejm_api: SejmApiResource,
-    postgres: PostgresResource,
+    lake: DuckLakeResource,
 ):
     term = int(context.partition_key)
-    engine = postgres.get_engine()
-    with engine.connect() as con:
-        query = sa.text("""
-SELECT code FROM raw.committees WHERE term = :term
+    with lake.connect() as con:
+        query = """
+SELECT code FROM raw.committees WHERE term = $term
     UNION
-SELECT jsonb_array_elements_text(sub_committees) code FROM raw.committees WHERE term = :term
-        
-""")
-        codes_result = con.execute(query, {"term": term})
-        codes = codes_result.fetchall()
-        codes = [c[0] for c in codes]
-        output = []
+SELECT unnest(from_json(sub_committees, '["VARCHAR"]')) AS code
+FROM raw.committees WHERE term = $term
+"""
+        codes = [c[0] for c in con.execute(query, {"term": term}).fetchall()]
+    output = []
     for c in codes:
         output.append(fetch_committee_sittings(sejm_api.client, c, term))
         print(output)
@@ -114,14 +112,15 @@ SELECT jsonb_array_elements_text(sub_committees) code FROM raw.committees WHERE 
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="committee_sitting_html",
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
     partitions_def=term_partition,
     group_name="sejm",
     key_prefix="raw",
     metadata={
-        "postgres_write_mode": "upsert",
+        "write_mode": "upsert",
         "primary_key": "committee_sitting_key",
     },
     # Only the table has to be there - the sittings to fetch are queried below, so loading
@@ -132,7 +131,7 @@ def committe_sitting_html(
     context: dg.AssetExecutionContext,
     config: CommitteeSittingHtmlConfig,
     sejm_api: SejmApiResource,
-    postgres: PostgresResource,
+    lake: DuckLakeResource,
 ) -> pl.DataFrame:
     """HTML record of every committee sitting of the term, with the state of fetching it.
 
@@ -144,7 +143,7 @@ def committe_sitting_html(
     """
     term = int(context.partition_key)
     # The key comes from raw.committees_sittings, so both tables always hash it the same way.
-    query = sa.text("""
+    query = """
 SELECT
     s.committee_sitting_key,
     s.term,
@@ -155,31 +154,37 @@ SELECT
 FROM raw.committees_sittings AS s
 LEFT JOIN raw.committee_sitting_html AS h USING (committee_sitting_key)
 WHERE
-    s.term = :term
+    s.term = $term
     AND (
         h.committee_sitting_key IS NULL
-        OR (h.http_status = 404 AND s.date >= current_date - :retry_404_days)
+        OR (h.http_status = 404 AND s.date >= current_date - $retry_404_days)
     )
-""")
-    with postgres.get_engine().connect() as conn:
-        rows = conn.execute(
-            query, {"term": term, "retry_404_days": config.retry_404_days}
-        ).fetchall()
+"""
+    with lake.connect() as con:
+        rows = (
+            con.execute(
+                query, {"term": term, "retry_404_days": config.retry_404_days}
+            )
+            .pl()
+            .to_dicts()
+        )
     context.log.info(f"{len(rows)} committee sittings to fetch the HTML of")
 
     output = []
     for row in rows:
         attempted_at = datetime.now(tz=WARSAW_TZ)
-        html = fetch_committee_html(sejm_api.client, row.code, row.num, term)
+        html = fetch_committee_html(
+            sejm_api.client, row["code"], row["num"], term
+        )
         output.append(
             {
-                "committee_sitting_key": row.committee_sitting_key.strip(),
-                "term": row.term,
-                "code": row.code,
-                "num": row.num,
+                "committee_sitting_key": row["committee_sitting_key"],
+                "term": row["term"],
+                "code": row["code"],
+                "num": row["num"],
                 "http_status": 404 if html is None else 200,
-                "attempts": (row.attempts or 0) + 1,
-                "first_attempt_at": row.first_attempt_at or attempted_at,
+                "attempts": (row["attempts"] or 0) + 1,
+                "first_attempt_at": row["first_attempt_at"] or attempted_at,
                 "last_attempt_at": attempted_at,
                 "html": html,
             }

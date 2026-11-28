@@ -9,7 +9,7 @@ from orchestration.assets.sejm.partitions import (
     daily_ingestion_partition,
     term_partition,
 )
-from orchestration.resources import PostgresResource, SejmApiResource
+from orchestration.resources import SejmApiResource
 from sejm.ingestion.core import (
     extract_sitting_days,
     fetch_deputies,
@@ -20,16 +20,16 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="raw",
     group_name="sejm",
     partitions_def=daily_ingestion_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
 )
 def deputies(
     context: dg.AssetExecutionContext,
     sejm_api: SejmApiResource,
-    postgres: PostgresResource,
 ):
     ingestion_date = date.fromisoformat(context.partition_key)
     if ingestion_date != datetime.now(tz=WARSAW_TZ).date():
@@ -43,10 +43,11 @@ def deputies(
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="raw",
     group_name="sejm",
     partitions_def=term_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
 )
 def sittings(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
@@ -56,10 +57,11 @@ def sittings(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="raw",
     group_name="sejm",
     partitions_def=term_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
 )
 def sitting_days(context: dg.AssetExecutionContext, sittings: pl.DataFrame):
     term = int(context.partition_key)

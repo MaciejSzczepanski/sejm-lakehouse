@@ -7,8 +7,9 @@ from src.sejm.ingestion.clubs import fetch_club_detailed_members, fetch_clubs
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="clubs",
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
     partitions_def=term_partition,
     group_name="sejm",
@@ -19,8 +20,9 @@ def clubs(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     name="clubs_members",
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
     partitions_def=term_partition,
     group_name="sejm",

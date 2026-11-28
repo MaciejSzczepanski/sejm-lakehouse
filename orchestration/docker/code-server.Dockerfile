@@ -9,6 +9,19 @@ ENV UV_COMPILE_BYTECODE=1 \
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-install-project --group orchestration
 
+# docker-compose.yml runs this image as the host user, which has no home directory here.
+# DuckDB keeps extensions under $HOME/.duckdb, so give it a world-writable home with the
+# lake's extensions pre-installed - runs then never download them.
+ENV HOME=/home/app
+# extensions.duckdb.org can be slow; retry a failed download instead of failing the build.
+RUN mkdir -p "$HOME" \
+    && for attempt in 1 2 3; do \
+        .venv/bin/python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL postgres')" \
+        && break; \
+        [ "$attempt" = 3 ] && exit 1; sleep 10; \
+    done \
+    && chmod -R a+rwX "$HOME"
+
 # Now add the actual code and install the project itself
 COPY src/ ./src/
 COPY orchestration/ ./orchestration/

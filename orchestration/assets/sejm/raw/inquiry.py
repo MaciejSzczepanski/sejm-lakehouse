@@ -1,26 +1,38 @@
 from datetime import datetime, timedelta
 
 import dagster as dg
-import sqlalchemy as sa
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import PostgresResource, SejmApiResource
+from orchestration.resources import DuckLakeResource, SejmApiResource
 from sejm.ingestion.config import CURRENT_TERM
 from sejm.ingestion.inquiry import (
+    INQUIRY_TABLES,
     InquiryKind,
     fetch_inquiry_term,
     find_modified_inquiry_dates,
 )
 
 
+def _max_last_modified(
+    lake: DuckLakeResource, kind: InquiryKind, term: int
+) -> datetime | None:
+    with lake.connect() as con:
+        (last_modified,) = con.execute(
+            f"SELECT MAX(last_modified) FROM raw.{INQUIRY_TABLES[kind]} WHERE term = $term",
+            {"term": term},
+        ).fetchone()
+    return last_modified
+
+
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="raw",
     group_name="sejm",
     partitions_def=term_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     metadata={
-        "postgres_column_renames": {"body": "text_raw"},
-        "postgres_write_mode": "upsert",
+        "column_renames": {"body": "text_raw"},
+        "write_mode": "upsert",
         "primary_key": "interpellation_key",
     },
     op_tags={"dagster/concurrency_key": "sejm_api"},
@@ -28,23 +40,26 @@ from sejm.ingestion.inquiry import (
 def interpellations(
     context: dg.AssetExecutionContext,
     sejm_api: SejmApiResource,
-    postgres: PostgresResource,
+    lake: DuckLakeResource,
 ):
     term = int(context.partition_key)
-    engine = postgres.get_engine()
     return fetch_inquiry_term(
-        sejm_api.client, kind="interpellations", term=term, engine=engine
+        sejm_api.client,
+        "interpellations",
+        term=term,
+        last_modified=_max_last_modified(lake, "interpellations", term),
     )
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="raw",
     group_name="sejm",
     partitions_def=term_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     metadata={
-        "postgres_column_renames": {"body": "text_raw"},
-        "postgres_write_mode": "upsert",
+        "column_renames": {"body": "text_raw"},
+        "write_mode": "upsert",
         "primary_key": "written_question_key",
     },
     op_tags={"dagster/concurrency_key": "sejm_api"},
@@ -52,12 +67,14 @@ def interpellations(
 def written_questions(
     context: dg.AssetExecutionContext,
     sejm_api: SejmApiResource,
-    postgres: PostgresResource,
+    lake: DuckLakeResource,
 ):
     term = int(context.partition_key)
-    engine = postgres.get_engine()
     return fetch_inquiry_term(
-        sejm_api.client, "writtenQuestions", term=term, engine=engine
+        sejm_api.client,
+        "writtenQuestions",
+        term=term,
+        last_modified=_max_last_modified(lake, "writtenQuestions", term),
     )
 
 
@@ -65,28 +82,18 @@ def _check_inquiry_freshness(
     context: dg.SensorEvaluationContext,
     sejm_api: SejmApiResource,
     kind: InquiryKind,
-    db: PostgresResource,
+    lake: DuckLakeResource,
 ) -> dg.SkipReason | dg.RunRequest:
     """One modifiedSince query per tick covers both new-day discovery and late-reply re-sync:
     brand-new items (lastModified ~ creation time) and previously-ingested days with new
     replies both surface here, so a single cursor drives both concerns. A sensor (not a cron
     schedule) is used specifically for its built-in cross-run cursor - Dagster schedules
     don't have one."""
-    with db.get_engine().connect() as conn:
-        last_modified = conn.execute(
-            sa.text(f"""
-SELECT MAX(last_modified) AS last_modified
-FROM {kind}
-WHERE term = :term
-"""),
-            {"kind": kind, "term": CURRENT_TERM},
-        ).scalar()
+    last_modified = _max_last_modified(lake, kind, CURRENT_TERM)
     context.log.info(f"Last modified: {last_modified}")
 
     if last_modified is not None:
-        last_modified = datetime.fromisoformat(last_modified) + timedelta(
-            minutes=1
-        )
+        last_modified = last_modified + timedelta(minutes=1)
 
         is_new_record = bool(
             find_modified_inquiry_dates(
@@ -120,10 +127,10 @@ written_questions_job = dg.define_asset_job(
 )
 def daily_interpellations_check_sensor(
     context: dg.SensorEvaluationContext,
-    db: PostgresResource,
+    lake: DuckLakeResource,
     sejm_api: SejmApiResource,
 ):
-    return _check_inquiry_freshness(context, sejm_api, "interpellations", db)
+    return _check_inquiry_freshness(context, sejm_api, "interpellations", lake)
 
 
 @dg.sensor(
@@ -132,7 +139,9 @@ def daily_interpellations_check_sensor(
 )
 def daily_written_questions_check_sensor(
     context: dg.SensorEvaluationContext,
-    db: PostgresResource,
+    lake: DuckLakeResource,
     sejm_api: SejmApiResource,
 ):
-    return _check_inquiry_freshness(context, sejm_api, "writtenQuestions", db)
+    return _check_inquiry_freshness(
+        context, sejm_api, "writtenQuestions", lake
+    )

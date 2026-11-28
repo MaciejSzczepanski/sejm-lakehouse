@@ -11,9 +11,10 @@ from src.utils.keys import parse_sitting_day_key
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="raw",
     partitions_def=voting_day_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
 )
 def voting_day(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):

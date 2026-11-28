@@ -19,6 +19,12 @@ models:
         data_tests: [not_null]
       - name: vote
         data_tests: [not_null]
+      - name: sitting_day_key
+        description: Sitting day (Dagster partition of raw.voting_day) the voting belongs to; the unit of incremental loads.
+        data_tests: [not_null]
+      - name: loaded_at
+        description: When the sitting day was loaded into raw.voting_day; a new value makes the next run rebuild that day.
+        data_tests: [not_null]
 
   - name: int_sejm__deputy_voting_list
     description: >
@@ -47,6 +53,12 @@ models:
         data_tests: [not_null]
       - name: list_vote
         description: Deputy's vote for the option (e.g. YES, NO); NULL when the deputy was ABSENT.
+      - name: sitting_day_key
+        description: Sitting day (Dagster partition of raw.voting_day) the voting belongs to; the unit of incremental loads.
+        data_tests: [not_null]
+      - name: loaded_at
+        description: When the sitting day was loaded into raw.voting_day; a new value makes the next run rebuild that day.
+        data_tests: [not_null]
 
   - name: int_sejm__club_voting
     description: >

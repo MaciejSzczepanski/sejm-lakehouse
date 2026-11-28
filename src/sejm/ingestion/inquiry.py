@@ -4,7 +4,6 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import polars as pl
-import sqlalchemy as sa
 
 from sejm.ingestion.client import SejmApiClient
 from utils.hashing import to_sha256
@@ -15,6 +14,11 @@ logger = logging.getLogger(__name__)
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
 InquiryKind = Literal["interpellations", "writtenQuestions"]
+# raw.<table> each kind is stored in
+INQUIRY_TABLES: dict[InquiryKind, str] = {
+    "interpellations": "interpellations",
+    "writtenQuestions": "written_questions",
+}
 # NIE SĄ identyczne
 # interpellations and writtenQuestions are the same shape end-to-end (verified against real
 # API output for both) - one schema, one set of fetch functions, parameterized by `kind`.
@@ -73,6 +77,7 @@ schema_inquiry = pl.Schema(
     ]
 )
 
+
 def fetch_inquires_list(
     client: SejmApiClient,
     kind: InquiryKind,
@@ -129,22 +134,12 @@ def fetch_inquiry_term(
     client: SejmApiClient,
     kind: InquiryKind,
     term: int,
-    engine: sa.engine.Engine,
+    last_modified: datetime | None = None,
     fetch_text: bool = True,
 ):
-    """Fetch inquries for given term and kind. Use max last_modified from db to fetch only new ones."""
-    inquiry_tables = {
-        "interpellations": "interpellations",
-        "writtenQuestions": "written_questions",
-    }
-    table = inquiry_tables[kind]
-    sql = f"""SELECT MAX(last_modified) FROM raw.{table} WHERE term=:term"""
-    last_modified = None
-    with engine.connect() as conn:
-        sql = sa.text(sql)
-        last_modified: datetime | None = conn.execute(
-            sql, {"kind": kind, "term": term}
-        ).scalar()
+    """Fetch inquiries for given term and kind. `last_modified` is the newest lastModified
+    already stored (None when nothing is), so only items modified after it are fetched."""
+    table = INQUIRY_TABLES[kind]
     if last_modified:
         last_modified = last_modified + timedelta(seconds=1)
     listing = fetch_inquires_list(

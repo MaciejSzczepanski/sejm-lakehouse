@@ -10,9 +10,11 @@ SELECT
             ),
             'AGAINST_ALL'
         )
-    END AS vote
+    END AS vote,
+    sitting_day_key,
+    loaded_at
 FROM {{ ref("sejm", "int_sejm__deputy_voting_list") }}
-GROUP BY voting_key, deputy_key, club, vote
+GROUP BY voting_key, deputy_key, club, vote, sitting_day_key, loaded_at
 
 UNION ALL
 
@@ -20,5 +22,7 @@ SELECT
     voting_key,
     deputy_key,
     club,
-    vote
+    vote,
+    sitting_day_key,
+    loaded_at
 FROM {{ ref("sejm", "int_sejm__deputy_voting_electronic") }}

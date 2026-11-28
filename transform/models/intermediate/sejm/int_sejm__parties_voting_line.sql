@@ -1,3 +1,8 @@
+-- A table, rebuilt in full on every run: it is small (one row per voting, club and
+-- vote) and cheap to compute from the materialized deputy votes, and as a table neither
+-- the mart nor the tests recompute it.
+{{ config(materialized='table') }}
+
 WITH club_voting AS (
     SELECT * FROM {{ ref("sejm", "int_sejm__club_voting") }}
 ),

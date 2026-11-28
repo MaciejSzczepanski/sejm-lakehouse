@@ -15,15 +15,12 @@ from orchestration.assets.sejm.raw.votings import (
     voting_job,
 )
 from orchestration.resources import (
-    PolarsPostgresIOManager,
-    PostgresResource,
+    DuckLakeResource,
+    PolarsDuckLakeIOManager,
     SejmApiResource,
 )
-from utils.db import build_database_url
 
-postgres = PostgresResource(
-    connection_string=build_database_url("WAREHOUSE_PG")
-)
+lake = DuckLakeResource()
 
 defs = dg.Definitions(
     assets=[
@@ -42,8 +39,8 @@ defs = dg.Definitions(
     ],
     schedules=[daily_voting_check_schedule],
     resources={
-        "postgres": postgres,
-        "postgres_io_manager": PolarsPostgresIOManager(postgres=postgres),
+        "lake": lake,
+        "lake_io_manager": PolarsDuckLakeIOManager(lake=lake),
         "sejm_api": SejmApiResource(),
         "dbt": DbtCliResource(project_dir=sejm_dbt_project),
     },

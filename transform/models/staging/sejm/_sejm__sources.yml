@@ -1,4 +1,5 @@
-# Tables written by the Dagster ingestion assets (schema owned by alembic, src/sejm/db/versions).
+# Tables written by the Dagster ingestion assets (schema owned by the lake migrations,
+# src/sejm/lake/migrations).
 # dagster-dbt keys a source table as [source name, table name], so raw.prints becomes the
 # existing asset raw/prints and dbt models hang off the ingestion assets in the Dagster graph.
 version: 2

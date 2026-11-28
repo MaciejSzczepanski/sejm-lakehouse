@@ -1,9 +1,8 @@
 import dagster as dg
 import polars as pl
-import sqlalchemy as sa
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import PostgresResource
+from orchestration.resources import DuckLakeResource
 from sejm.derived.inquiry_duplicates import (
     DEFAULT_MAX_EDIT_WORDS,
     DEFAULT_SIMILARITY_THRESHOLD,
@@ -27,30 +26,33 @@ class InquiryDuplicatesConfig(dg.Config):
 
 
 def _load_raw(
-    engine: sa.engine.Engine, kind: InquiryDocKind, term: int
+    lake: DuckLakeResource, kind: InquiryDocKind, term: int
 ) -> pl.DataFrame:
     """Only the columns the comparison needs. Going through the IO manager's load_input would
-    `select *`, pulling the replies/links/recipient_details JSONB for every row as well."""
+    `select *`, pulling the replies/links/recipient_details JSON for every row as well."""
     table, key_column = _RAW_SOURCES[kind]
-    query = sa.text(f"""
-SELECT {key_column} AS inquiry_key, num, term, title, receipt_date, "from", text_raw
+    query = f"""
+SELECT
+    {key_column} AS inquiry_key,
+    num,
+    term,
+    title,
+    receipt_date,
+    from_json("from", '["VARCHAR"]') AS "from",
+    text_raw
 FROM raw.{table}
-WHERE term = :term
-""")
-    with engine.connect() as conn:
-        return pl.read_database(
-            query,
-            connection=conn,
-            execute_options={"parameters": {"term": term}},
-            schema_overrides={"from": pl.List(pl.String)},
-        )
+WHERE term = $term
+"""
+    with lake.connect() as con:
+        return con.execute(query, {"term": term}).pl()
 
 
 @dg.asset(
+    kinds={"python", "polars"},
     key_prefix="derived",
     group_name="sejm",
     partitions_def=term_partition,
-    io_manager_key="postgres_io_manager",
+    io_manager_key="lake_io_manager",
     deps=[
         dg.AssetKey(["raw", "interpellations"]),
         dg.AssetKey(["raw", "written_questions"]),
@@ -59,18 +61,17 @@ WHERE term = :term
 def inquiry_duplicates(
     context: dg.AssetExecutionContext,
     config: InquiryDuplicatesConfig,
-    postgres: PostgresResource,
+    lake: DuckLakeResource,
 ) -> pl.DataFrame | None:
     """Near-duplicate flags per (inquiry, author): same deputy, same receipt date, title + body
     differing from the original by at most `max_edit_words` words. Interpellations and written
     questions are compared separately."""
     term = int(context.partition_key)
-    engine = postgres.get_engine()
 
     # One kind at a time, so only one corpus of parsed texts is held in memory.
     results: list[pl.DataFrame] = []
     for kind in _RAW_SOURCES:
-        raw = _load_raw(engine, kind, term)
+        raw = _load_raw(lake, kind, term)
         if raw.is_empty():
             context.log.info(f"{kind}: no rows for term {term}, skipping")
             continue

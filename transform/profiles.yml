@@ -1,16 +1,40 @@
-# No secrets here: everything comes from the same WAREHOUSE_PG_* variables as alembic and Dagster.
-# On the host `make dbt` loads them from ENV_FILE (localhost:PG_HOST_PORT); inside the compose
-# network docker-compose.yml overrides host/port with postgres:5432.
+# No secrets here: everything comes from the same DUCKLAKE_* variables as the Dagster resource
+# (src/utils/db.py). On the host `make dbt` loads them from ENV_FILE (localhost:PG_HOST_PORT);
+# inside the compose network docker-compose.yml overrides host/port with postgres:5432.
+#
+# The catalog connection is a named postgres secret that ATTACH references with meta_secret,
+# so the password is a quoted secret value rather than spliced into a conninfo string.
 sejm:
   target: dev
   outputs:
     dev:
-      type: postgres
-      host: "{{ env_var('WAREHOUSE_PG_HOST', 'localhost') }}"
-      port: "{{ env_var('WAREHOUSE_PG_PORT', '5432') | as_number }}"
-      user: "{{ env_var('WAREHOUSE_PG_USERNAME') }}"
-      password: "{{ env_var('WAREHOUSE_PG_PASSWORD') }}"
-      dbname: "{{ env_var('WAREHOUSE_PG_DB') }}"
+      type: duckdb
+      path: ":memory:"
+      extensions:
+        - ducklake
+        - postgres
+      secrets:
+        - type: postgres
+          name: ducklake_catalog
+          host: "{{ env_var('DUCKLAKE_PG_HOST', 'localhost') }}"
+          port: "{{ env_var('DUCKLAKE_PG_PORT', '5432') }}"
+          database: "{{ env_var('DUCKLAKE_PG_DB') }}"
+          user: "{{ env_var('DUCKLAKE_PG_USERNAME') }}"
+          password: "{{ env_var('DUCKLAKE_PG_PASSWORD') }}"
+      attach:
+        - path: "ducklake:postgres:"
+          alias: lake
+          is_ducklake: true
+          options:
+            data_path: "{{ env_var('DUCKLAKE_DATA_PATH') }}"
+            meta_secret: ducklake_catalog
+      # One DuckDB instance serves all dbt threads, so this caps dbt as a whole. Past it
+      # DuckDB spills joins/aggregations to temp_directory instead of growing (by default
+      # it would take 80% of RAM, and an in-memory database spills to ./.tmp).
+      settings:
+        memory_limit: "{{ env_var('DBT_DUCKDB_MEMORY_LIMIT', '4GB') }}"
+        temp_directory: "{{ env_var('DBT_DUCKDB_TEMP_DIRECTORY', '/tmp/dbt-duckdb') }}"
+      database: lake
       # Fallback schema for models without a +schema config.
       schema: analytics
       threads: 4

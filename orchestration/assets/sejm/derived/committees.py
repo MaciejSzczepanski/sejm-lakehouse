@@ -1,25 +1,20 @@
 import dagster as dg
 import polars as pl
-import sqlalchemy as sa
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import PostgresResource
+from orchestration.resources import DuckLakeResource
 from sejm.derived.committee_transcripts import build_tables
 
 
-def _load_published_html(engine: sa.engine.Engine, term: int) -> pl.DataFrame:
+def _load_published_html(lake: DuckLakeResource, term: int) -> pl.DataFrame:
     """Published records only - rows still waiting for the API (404) have no HTML."""
-    query = sa.text("""
+    query = """
 SELECT committee_sitting_key, term, code, num, html
 FROM raw.committee_sitting_html
-WHERE term = :term AND http_status = 200
-""")
-    with engine.connect() as conn:
-        return pl.read_database(
-            query,
-            connection=conn,
-            execute_options={"parameters": {"term": term}},
-        )
+WHERE term = $term AND http_status = 200
+"""
+    with lake.connect() as con:
+        return con.execute(query, {"term": term}).pl()
 
 
 def _counts(df: pl.DataFrame, column: str) -> dict[str, int]:
@@ -32,14 +27,16 @@ def _counts(df: pl.DataFrame, column: str) -> dict[str, int]:
 @dg.multi_asset(
     outs={
         "committee_sitting_transcripts": dg.AssetOut(
+            kinds={"python", "polars"},
             key_prefix="derived",
-            io_manager_key="postgres_io_manager",
+            io_manager_key="lake_io_manager",
             description="Header text, committees and listed speakers of every "
             "published committee sitting record, one row per committee sitting.",
         ),
         "committee_utterances": dg.AssetOut(
+            kinds={"python", "polars"},
             key_prefix="derived",
-            io_manager_key="postgres_io_manager",
+            io_manager_key="lake_io_manager",
             description="Speaker turns of committee sitting records with the "
             "speaker's type, club and government function, one row per turn of "
             "each distinct record (joint sittings counted once).",
@@ -52,14 +49,16 @@ def _counts(df: pl.DataFrame, column: str) -> dict[str, int]:
     deps=[dg.AssetKey(["raw", "committee_sitting_html"])],
 )
 def committee_transcripts(
-    context: dg.AssetExecutionContext, postgres: PostgresResource
+    context: dg.AssetExecutionContext, lake: DuckLakeResource
 ) -> tuple[pl.DataFrame | None, pl.DataFrame | None]:
     """Committee sitting HTML -> header text and speaker utterances. The whole term is
     reparsed on every run; the IO manager replaces the partition."""
     term = int(context.partition_key)
-    raw = _load_published_html(postgres.get_engine(), term)
+    raw = _load_published_html(lake, term)
     if raw.is_empty():
-        context.log.info(f"no published committee sitting records for term {term}")
+        context.log.info(
+            f"no published committee sitting records for term {term}"
+        )
         return None, None
 
     transcripts, utterances = build_tables(raw)

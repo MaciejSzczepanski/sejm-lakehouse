@@ -1,6 +1,6 @@
 """Lint-time stand-ins for dbt_utils macros (see transform/.sqlfluff).
 
-Each function returns SQL shaped like what the real macro renders for Postgres, just
+Each function returns SQL shaped like what the real macro renders for DuckDB, just
 enough for sqlfluff to parse the surrounding model. Never used by dbt itself.
 """
 

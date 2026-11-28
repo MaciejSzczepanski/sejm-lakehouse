@@ -19,7 +19,8 @@ clean-targets:
 
 # Schemas are used verbatim (macros/generate_schema_name.sql): staging -> "staging", not
 # "<target schema>_staging". The intermediate layer lands in "int". dbt creates these schemas
-# itself on the first run; raw and derived stay owned by alembic + the Dagster assets.
+# itself on the first run; raw and derived stay owned by the lake migrations
+# (src/sejm/lake/migrations) + the Dagster assets.
 models:
   sejm:
     staging:
