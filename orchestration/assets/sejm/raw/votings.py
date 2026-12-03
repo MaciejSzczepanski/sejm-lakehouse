@@ -1,6 +1,9 @@
 import dagster as dg
 
-from orchestration.assets.sejm.partitions import voting_day_partition
+from orchestration.assets.sejm.partitions import (
+    term_partition,
+    voting_day_partition,
+)
 from orchestration.resources import SejmApiResource
 from sejm.ingestion.config import CURRENT_TERM
 from src.sejm.ingestion.votings import (
@@ -13,6 +16,7 @@ from src.utils.keys import parse_sitting_day_key
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="raw",
+    group_name="sejm",
     partitions_def=voting_day_partition,
     io_manager_key="lake_io_manager",
     op_tags={"dagster/concurrency_key": "sejm_api"},
@@ -40,6 +44,30 @@ def sync_voting_partitions(
     if new_keys:
         instance.add_dynamic_partitions("voting_day", new_keys)
     return new_keys
+
+
+@dg.asset(
+    kinds={"python"},
+    key_prefix="raw",
+    group_name="sejm",
+    partitions_def=term_partition,
+    op_tags={"dagster/concurrency_key": "sejm_api"},
+)
+def voting_days(
+    context: dg.AssetExecutionContext, sejm_api: SejmApiResource
+) -> dg.MaterializeResult:
+    """Register all known voting-day dynamic partitions for a term (e.g. for backfilling)."""
+    term = int(context.partition_key)
+    new_keys = sync_voting_partitions(
+        context.instance, sejm_api, term=term, filter_past=True
+    )
+    return dg.MaterializeResult(
+        metadata={
+            "term": term,
+            "new_partitions_count": len(new_keys),
+            "new_partitions": new_keys,
+        }
+    )
 
 
 voting_job = dg.define_asset_job(

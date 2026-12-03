@@ -14,6 +14,7 @@ sources:
       - name: clubs_members
       - name: committee_sitting_html
       - name: committees
+      - name: committees_members
       - name: committees_sittings
       - name: deputies
       - name: interpellations

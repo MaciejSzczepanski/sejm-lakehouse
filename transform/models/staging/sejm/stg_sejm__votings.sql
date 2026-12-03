@@ -4,7 +4,7 @@ with source as (
 
 select
     {{ dbt_utils.generate_surrogate_key(['term', 'sitting', 
-    'sitting_day', 'voting_number']) }} AS  voting_key,
+    'sitting_day', 'voting_number']) }} as voting_key,
     _dagster_partition_key as sitting_day_key,
     term,
     sitting as sitting_number,
@@ -29,3 +29,4 @@ select
     links,
     _loaded_at as loaded_at
 from source
+where topic not like '%kworum%'

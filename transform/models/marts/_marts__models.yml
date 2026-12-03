@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: obt_sejm__committee_deputy_activity
+    description: >
+      Activity of deputies at committee meetings with a published record, one row per
+      (meeting, committee of the meeting, deputy): all members of the committee on the
+      meeting date and all deputies who spoke. Speeches at joint meetings are attributed by
+      membership, see participation_type; the model header lists the usual filters.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [transcript_key, committee_code, deputy_key]
+    columns:
+      - name: meeting_committee_deputy_key
+        data_tests: [unique, not_null]
+      - name: sitting_date
+        data_tests: [not_null]
+      - name: committee_name
+        data_tests: [not_null]
+      - name: committee_sitting_number
+        description: The committee's sitting number for the meeting.
+      - name: deputy_name
+        data_tests: [not_null]
+      - name: club_id_at_sitting
+        description: Club of the deputy on the meeting date (NULL if in none).
+      - name: club_name_at_sitting
+        description: Full name of club_id_at_sitting.
+      - name: age_at_sitting
+        description: Full years of age on the meeting date.
+      - name: current_club_id
+        description: The deputy's club now (latest deputy snapshot), not on the meeting date.
+      - name: is_deputy_active
+        description: >
+          Mandate active now (latest deputy snapshot). Deputy attributes other than the
+          *_at_sitting ones describe the deputy as they stand now.
+        data_tests: [not_null]
+      - name: inactive_cause
+        description: Why the mandate ended (e.g. Zrzeczenie, Zgon); NULL while active.
+      - name: mandate_end_description
+        description: Description of the mandate end (API waiverDesc).
+      - name: number_of_votes
+        description: Votes the deputy got in the election.
+      - name: participation_type
+        description: member / member_of_joint_committee / outside, against this row's committee.
+        data_tests: [not_null]
+      - name: is_deputy_meeting_row
+        description: One row per (meeting, deputy); filter on it for deputy-level totals.
+        data_tests: [not_null]
+      - name: committee_attribution_weight
+        description: Share of the deputy's presence attributed to this committee; sums to 1 per (meeting, deputy).
+        data_tests: [not_null]

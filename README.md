@@ -30,8 +30,14 @@ ingestii, a testy dbt widać jako asset checks.
 make dbt ARGS=deps                      # po zmianie packages.yml
 make dbt ARGS="build -s staging"        # dbt z hosta (katalog na localhost:PG_HOST_PORT), domyślnie `build`
 make dbt ARGS="show -s stg_sejm__prints"
+make dbt-serve                          # generuje dokumentację dbt (graf zależności) i serwuje na porcie 8081 (DBT_DOCS_PORT)
 make dbt-reload                         # Dagster przeparsowuje projekt i widzi nowe/zmienione modele
 ```
+
+Z `DBT_PARSE_ON_LOAD=1` w pliku env (dev) każde „Reload definitions” w UI Dagstera przeparsowuje
+`transform/`, więc nowe modele, testy i zmiany `ref()` widać bez `make dbt-reload`. Parsuje tylko
+proces ładujący lokalizację kodu, nie runy. Po zmianie `packages.yml` nadal potrzebny jest
+`make dbt-reload` (dbt deps). Sama zmiana SQL istniejącego modelu nie wymaga żadnego reloadu.
 
 Profil (`transform/profiles.yml`, adapter `dbt-duckdb`) bierze połączenie z tych samych `DUCKLAKE_*` co
 Dagster. W kontenerze `orchestration-code` artefakty dbt (manifest, `dbt_packages`, logi) lądują w
@@ -85,6 +91,8 @@ from utils.db import connect_lake   # wymaga zmiennych DUCKLAKE_* (np. uv run --
 con = connect_lake()
 con.sql("from staging.stg_sejm__prints limit 5").pl()
 ```
+
+Przewodnik po przeglądaniu snapshotów, wersji tabel, zmian schematu, plików Parquet i utrzymaniu katalogu: [docs/ducklake.md](docs/ducklake.md).
 
 ## Uruchomienie (Dagster + Postgres w Dockerze)
 

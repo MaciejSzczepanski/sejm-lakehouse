@@ -22,6 +22,7 @@ ALL_DATABASES    := $(DATABASES) warehouse
 DAGSTER_SERVICES := dagster-webserver dagster-daemon orchestration-code
 BACKUP_DIR       ?= backups
 DB               ?= all
+DBT_DOCS_PORT    ?= 8081
 space            := $(subst ,, )
 # Maps DB=ducklake|dagster|warehouse onto the <DB>_PG_* variables of the env file.
 DB_PREFIX        = $(shell echo $(DB) | tr a-z A-Z)_PG
@@ -38,7 +39,7 @@ endef
 .PHONY: help env-check data-perms up down build logs ps \
         db-bootstrap db-upgrade db-revision db-current db-history \
         lake-import lake-sql \
-        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-reload
+        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload
 
 ##@ General
 
@@ -54,6 +55,7 @@ help: ## Show this help: targets, variables and examples
 		"MSG" "message for db-revision" \
 		"FILE" "dump file for db-restore" \
 		"ARGS" "arguments for dbt, e.g. ARGS=\"build -s stg_sejm__prints\"" \
+		"DBT_DOCS_PORT" "port for dbt-serve (current: $(DBT_DOCS_PORT))" \
 		"BACKUP_DIR" "where db-dump writes (current: $(BACKUP_DIR))" \
 		"SERVICE" "single service for logs" \
 		"YES" "YES=1 skips the confirmation of db-reset/db-wipe"
@@ -61,6 +63,7 @@ help: ## Show this help: targets, variables and examples
 	@printf "  %s\n" \
 		"make up" \
 		"make dbt ARGS=\"build -s staging\"" \
+		"make dbt-serve" \
 		"make db-revision MSG=\"add votes table\"" \
 		"make lake-sql" \
 		"make db-dump DB=ducklake" \
@@ -136,6 +139,10 @@ lake-sql: env-check ## Interactive duckdb CLI with the lake attached (default ca
 
 dbt: env-check ## dbt CLI on the host: ARGS="build -s stg_sejm__prints" (default: build)
 	$(DBT) $(or $(ARGS),build)
+
+dbt-serve: env-check ## Generate and serve dbt docs (lineage graph) on DBT_DOCS_PORT
+	$(DBT) docs generate
+	$(DBT) docs serve --port $(DBT_DOCS_PORT)
 
 dbt-reload: env-check ## Re-parse transform/ in the code server so Dagster sees changed models
 	$(COMPOSE) exec orchestration-code rm -rf /tmp/dbt/target

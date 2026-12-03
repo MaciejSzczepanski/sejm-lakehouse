@@ -85,3 +85,201 @@ models:
       - name: n_votes
         description: Number of club deputies who cast this vote.
         data_tests: [not_null]
+
+  - name: int_sejm__committee_transcripts
+    description: >
+      Committee meetings with a published record, one row per record (transcript_key). A
+      joint sitting of several committees is one meeting with one record; the API often
+      publishes it under only one of the committees, so committee_codes comes from
+      int_sejm__committee_meeting_committees (joint_with). Gives the utterances (keyed by
+      transcript_key) their sitting date.
+    columns:
+      - name: transcript_key
+        description: sha256 of the record HTML; key of stg_sejm__committee_utterances.
+        data_tests: [unique, not_null]
+      - name: term
+        data_tests: [not_null]
+      - name: sitting_date
+        description: Date of the sitting; one per record (a record on two dates fails the unique test).
+        data_tests: [not_null]
+      - name: started_at
+        description: Earliest start among the committee sittings the record is published under.
+      - name: ended_at
+        description: Latest end among the committee sittings the record is published under.
+      - name: committee_codes
+        description: Codes of all committees that held the meeting, sorted.
+        data_tests: [not_null]
+      - name: meeting_committees_count
+        description: Number of committees that held the meeting (above 1 for joint meetings).
+        data_tests: [not_null]
+      - name: is_joint
+        description: Meeting held jointly by several committees.
+        data_tests: [not_null]
+      - name: committee_sittings_count
+        description: Number of committee sittings the API published the record under.
+        data_tests: [not_null]
+      - name: utterances_count
+        description: Number of speaker turns parsed from the record.
+
+  - name: int_sejm__committee_meeting_committees
+    description: >
+      Committees of each committee meeting with a published record, one row per (record,
+      committee): the committees of the sittings carrying the record and their joint_with
+      partners. joint_with entries with num 0 (another committee's opinion taken, not a
+      joint sitting) are left out.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [transcript_key, committee_code]
+    columns:
+      - name: meeting_committee_key
+        description: Surrogate PK of `(transcript_key, committee_code)`.
+        data_tests: [unique, not_null]
+      - name: transcript_key
+        data_tests: [not_null]
+      - name: committee_code
+        data_tests: [not_null]
+      - name: sitting_number
+        description: The committee's sitting number for the meeting.
+        data_tests: [not_null]
+      - name: committee_sitting_key
+        description: The committee's sitting (stg_sejm__committee_sittings).
+        data_tests: [not_null]
+      - name: has_record
+        description: The API published the record under this committee's sitting.
+        data_tests: [not_null]
+      - name: meeting_committees_count
+        description: Number of committees of the meeting.
+        data_tests: [not_null]
+
+  - name: int_sejm__committees
+    description: >
+      Committees and subcommittees, one row per term and code, with the committee a
+      subcommittee belongs to.
+    columns:
+      - name: committee_key
+        description: Surrogate PK of `(term, committee_code)`.
+        data_tests: [unique, not_null]
+      - name: parent_committee_code
+        description: Committee of a subcommittee; NULL for committees.
+      - name: is_subcommittee
+        data_tests: [not_null]
+
+  - name: int_sejm__committee_memberships
+    description: >
+      Committee and subcommittee membership periods as half-open ranges [valid_from,
+      valid_to): member on day D when valid_from <= D < valid_to. Open periods run to
+      9999-12-31.
+    columns:
+      - name: committee_member_key
+        data_tests: [unique, not_null]
+      - name: deputy_key
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        description: Day the deputy left the committee (first day without membership), or 9999-12-31.
+        data_tests: [not_null]
+
+  - name: int_sejm__committee_member_functions
+    description: >
+      Functions held in committees (member, deputy_chairman, chairman), one row per
+      function period, half-open [valid_from, valid_to) like the memberships.
+    columns:
+      - name: committee_member_function_key
+        data_tests: [unique, not_null]
+      - name: function_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [member, deputy_chairman, chairman]
+      - name: valid_from
+        data_tests: [not_null]
+
+  - name: int_sejm__committee_speaker_deputies
+    description: >
+      Deputy names as written in committee records resolved to deputies, one row per (term,
+      name label). Rules strongest first, a label resolves only to exactly one deputy - see
+      the model for the rules. Unresolved labels have deputy_key NULL.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, name_label]
+    columns:
+      - name: deputy_key
+        description: Deputy of the term; NULL when match_method is ambiguous or unresolved.
+      - name: match_method
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [alias, exact, tokens, surname_only, fuzzy, ambiguous, unresolved]
+
+  - name: int_sejm__committee_utterances_enriched
+    description: >
+      Speaker turns of committee records with the deputy resolved and the meeting date,
+      one row per turn.
+    columns:
+      - name: utterance_key
+        data_tests: [unique, not_null]
+      - name: deputy_key
+        description: >
+          Deputy (stg_sejm__deputies) for turns of deputies and Sejm presidium members whose
+          name resolves; NULL otherwise, also for government members who are deputies.
+      - name: deputy_match_method
+        description: How the name was resolved (int_sejm__committee_speaker_deputies.match_method).
+      - name: sitting_date
+        data_tests: [not_null]
+      - name: labelled_outside_committee
+        description: >
+          The record labels the speaker "spoza składu". Unreliable at joint meetings; use
+          the membership-based flags of int_sejm__committee_meeting_deputies.
+        data_tests: [not_null]
+
+  - name: int_sejm__committee_meeting_deputies
+    description: >
+      Deputies at committee meetings, one row per (meeting, committee of the meeting,
+      deputy): every member of the committee on the meeting date (spoken or not) and every
+      deputy who spoke, against each committee of the meeting. Speeches at joint meetings
+      are attributed by membership on the meeting date.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [transcript_key, committee_code, deputy_key]
+    columns:
+      - name: meeting_committee_deputy_key
+        description: Surrogate PK of `(transcript_key, committee_code, deputy_key)`.
+        data_tests: [unique, not_null]
+      - name: is_committee_member
+        description: Member of this committee on the meeting date.
+        data_tests: [not_null]
+      - name: member_of_meeting_committees_count
+        description: Number of the meeting's committees the deputy is a member of.
+        data_tests: [not_null]
+      - name: committee_function_type
+        description: Function in this committee on the meeting date; NULL for non-members.
+      - name: participation_type
+        description: >
+          member (of this committee), member_of_joint_committee (of another committee of the
+          joint meeting only) or outside (of none of the meeting's committees).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [member, member_of_joint_committee, outside]
+      - name: utterances_count
+        description: Turns of the deputy in the whole record (repeated on every committee row).
+        data_tests: [not_null]
+      - name: labelled_outside_committee
+        description: The record labelled the deputy "spoza składu"; NULL when they didn't speak.
+      - name: is_deputy_meeting_row
+        description: >
+          One row per (meeting, deputy), on a committee they are a member of if any. Filter
+          on it for deputy-level totals.
+        data_tests: [not_null]
+      - name: committee_attribution_weight
+        description: >
+          Share of the deputy's presence attributed to this committee, summing to 1 per
+          (meeting, deputy); 0 on member_of_joint_committee rows.
+        data_tests: [not_null]

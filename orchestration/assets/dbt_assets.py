@@ -7,15 +7,19 @@ to match that convention (staging/stg_sejm__prints).
 
 The manifest is read at import time. In the code-server container DBT_TARGET_PATH points at
 container-local storage, the first load parses the project, and `make dbt-reload` re-parses it
-after models change. On the host, `dagster dev` re-parses on every load (prepare_if_dev).
+after models change. With DBT_PARSE_ON_LOAD=1 (dev) every load of the code location re-parses,
+so "Reload definitions" in the UI is enough. On the host, `dagster dev` re-parses on every load
+(prepare_if_dev).
 """
 
 import os
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import dagster as dg
+from dagster._utils import run_with_concurrent_update_guard
 from dagster_dbt import (
     DagsterDbtTranslator,
     DbtCliResource,
@@ -30,11 +34,38 @@ sejm_dbt_project = DbtProject(
     profiles_dir=DBT_PROJECT_DIR,
     target_path=os.environ.get("DBT_TARGET_PATH", "target"),
 )
+
+
+def _is_code_location_load() -> bool:
+    """True in the process that loads the code location (`dagster api grpc`, restarted on
+    every "Reload definitions"), False in run and step workers (`dagster api execute_*`),
+    which import this module too and must not re-parse on every run. Under `dagster dev`
+    prepare_if_dev has already parsed."""
+    return sys.argv[1:3] == ["api", "grpc"] and not os.environ.get("DAGSTER_IS_DEV_CLI")
+
+
+def _reparse_manifest(project: DbtProject) -> None:
+    """Parse into a side target dir and swap manifest.json in with os.replace, so a run
+    worker reading the manifest at import never sees a half-written file. The side dir is
+    kept between loads, so its partial_parse.msgpack makes the next parse incremental."""
+    side_target = project.manifest_path.parent / "reparse"
+    DbtCliResource(project_dir=project).cli(
+        ["parse", "--quiet"], target_path=side_target
+    ).wait()
+    os.replace(side_target / "manifest.json", project.manifest_path)
+
+
 sejm_dbt_project.prepare_if_dev()
 if not sejm_dbt_project.manifest_path.exists():
     # Only the code server's first load gets here; run workers it spawns afterwards find the
     # manifest and skip it, so concurrent runs never parse into the same target dir at once.
+    # This also runs dbt deps; after a packages.yml change use `make dbt-reload`.
     sejm_dbt_project.preparer.prepare(sejm_dbt_project)
+elif os.environ.get("DBT_PARSE_ON_LOAD") == "1" and _is_code_location_load():
+    # The lock serialises an old and a new code location process overlapping on reload.
+    run_with_concurrent_update_guard(
+        sejm_dbt_project.manifest_path, _reparse_manifest, project=sejm_dbt_project
+    )
 
 
 class SejmDbtTranslator(DagsterDbtTranslator):

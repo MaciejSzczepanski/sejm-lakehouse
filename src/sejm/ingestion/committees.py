@@ -59,9 +59,15 @@ schema_committee_details = pl.Schema(
     }
 )
 
+# One record per membership period: a deputy who left the committee and rejoined it has two
+# records (same id, different joinDate). `functions` is the history of functions held within
+# that period; `function` is the current one, absent once the period has ended.
 schema_committee_members = pl.Schema(
     {
+        "id": Int64,
         "firstName": String,
+        "lastName": String,
+        "function": String,
         "functions": List(
             Struct(
                 {
@@ -72,12 +78,9 @@ schema_committee_members = pl.Schema(
                 }
             )
         ),
-        "id": Int64,
-        "joinDate": String,
-        "lastName": String,
-        "leaveDate": String,
-        "mandateExpired": String,
-        "function": String,
+        "joinDate": pl.Date,
+        "leaveDate": pl.Date,
+        "mandateExpired": pl.Date,
     }
 )
 
@@ -174,11 +177,15 @@ def fetch_committee_details(
 def fetch_committee_members(
     client: SejmApiClient, committee_code: str, term: int
 ) -> pl.DataFrame:
-    """Fetch members of a specific committee"""
+    """Fetch all members of a committee (or subcommittee) over the term, former ones included.
+
+    Unlike `members` of committees/{code}, which lists only the current composition."""
     endpoint = f"committees/{committee_code}/members"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    return from_json(response.json(), schema_committee_members)
+    return from_json(response.json(), schema_committee_members).with_columns(
+        committee_code=pl.lit(committee_code)
+    )
 
 
 def fetch_committee_sittings(

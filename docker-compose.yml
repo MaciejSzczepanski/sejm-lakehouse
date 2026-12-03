@@ -91,6 +91,9 @@ services:
       DBT_PACKAGES_INSTALL_PATH: /tmp/dbt/dbt_packages
       DBT_LOG_PATH: /tmp/dbt/logs
       DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+      # 1 (dev): every "Reload definitions" in the UI re-parses transform/, so new models
+      # show up without `make dbt-reload`. Off by default - prod parses once per container.
+      DBT_PARSE_ON_LOAD: ${DBT_PARSE_ON_LOAD:-0}
     volumes:
       # Repeated from dagster-base: a service-level volumes list replaces the anchor's.
       - ./data/dagster:/dagster_data

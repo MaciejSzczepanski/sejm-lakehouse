@@ -6,13 +6,17 @@ import polars as pl
 
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import DuckLakeResource, SejmApiResource
+from sejm.ingestion.client import SejmApiNotFound  # the class the client raises
 from src.sejm.ingestion.committees import (
     fetch_committee_details,
     fetch_committee_html,
+    fetch_committee_members,
     fetch_committee_sittings,
     fetch_committees_list,
+    schema_committee_members,
 )
 from utils.hashing import to_sha256
+from utils.polars_schema import to_snake
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 
@@ -31,6 +35,21 @@ _COMMITTEE_SITTING_HTML_SCHEMA = pl.Schema(
         "html": pl.String,
     }
 )
+
+
+# Committees and their subcommittees of a term, as stored by the `committees` asset.
+_COMMITTEE_CODES_QUERY = """
+SELECT code FROM raw.committees WHERE term = $term
+    UNION
+SELECT unnest(from_json(sub_committees, '["VARCHAR"]')) AS code
+FROM raw.committees WHERE term = $term
+"""
+
+
+def _committee_codes(lake: DuckLakeResource, term: int) -> list[str]:
+    with lake.connect() as con:
+        rows = con.execute(_COMMITTEE_CODES_QUERY, {"term": term}).fetchall()
+    return sorted(code for (code,) in rows)
 
 
 class CommitteeSittingHtmlConfig(dg.Config):
@@ -85,14 +104,7 @@ def commmittes_sittings(
     lake: DuckLakeResource,
 ):
     term = int(context.partition_key)
-    with lake.connect() as con:
-        query = """
-SELECT code FROM raw.committees WHERE term = $term
-    UNION
-SELECT unnest(from_json(sub_committees, '["VARCHAR"]')) AS code
-FROM raw.committees WHERE term = $term
-"""
-        codes = [c[0] for c in con.execute(query, {"term": term}).fetchall()]
+    codes = _committee_codes(lake, term)
     output = []
     for c in codes:
         output.append(fetch_committee_sittings(sejm_api.client, c, term))
@@ -108,6 +120,48 @@ FROM raw.committees WHERE term = $term
                 "code", "num", "term", separator="|"
             ).map_elements(to_sha256, pl.String),
         )
+    )
+
+
+@dg.asset(
+    kinds={"python", "polars"},
+    name="committees_members",
+    io_manager_key="lake_io_manager",
+    op_tags={"dagster/concurrency_key": "sejm_api"},
+    group_name="sejm",
+    key_prefix="raw",
+    partitions_def=term_partition,
+    # Only the table has to be there - the codes are queried, as in committees_sittings.
+    deps=[committees],
+)
+def committees_members(
+    context: dg.AssetExecutionContext,
+    sejm_api: SejmApiResource,
+    lake: DuckLakeResource,
+) -> pl.DataFrame:
+    """Members of every committee and subcommittee over the whole term, one row per
+    membership period (a deputy who left and rejoined has a row per period).
+
+    raw.committees.members holds only the current composition; this is what lets a committee
+    sitting be matched with the composition on its date.
+    """
+    term = int(context.partition_key)
+    codes = _committee_codes(lake, term)
+    context.log.info(f"fetching members of {len(codes)} committees")
+
+    output = []
+    for code in codes:
+        try:
+            output.append(fetch_committee_members(sejm_api.client, code, term))
+        except SejmApiNotFound:
+            context.log.warning(f"no members endpoint for committee {code}")
+    if not output:
+        raise dg.Failure(f"no committee members fetched for term {term}")
+    # Explicit columns: a committee with no members gives a frame without rows, and
+    # concat needs the same layout everywhere.
+    columns = ["committee_code", *(to_snake(c) for c in schema_committee_members)]
+    return pl.concat([df.select(columns) for df in output]).with_columns(
+        term=pl.lit(term)
     )
 
 

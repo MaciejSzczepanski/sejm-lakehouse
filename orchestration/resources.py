@@ -128,6 +128,18 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         insert = f"INSERT INTO {target} BY NAME SELECT * FROM _df"
 
         with self.lake.connect() as con:
+            # Tables are owned by the migrations; say so instead of DuckDB's bare
+            # "Table ... does not exist" from the DELETE/INSERT below.
+            exists = con.execute(
+                "SELECT count(*) FROM duckdb_tables() WHERE database_name = "
+                "current_database() AND schema_name = $s AND table_name = $t",
+                {"s": schema, "t": table},
+            ).fetchone()
+            if not exists or not exists[0]:
+                raise dg.Failure(
+                    f"table {schema}.{table} does not exist - add it in a migration "
+                    "(src/sejm/lake/migrations) and run `make db-upgrade`"
+                )
             con.register("_df", df)
             con.execute("BEGIN")
             try:

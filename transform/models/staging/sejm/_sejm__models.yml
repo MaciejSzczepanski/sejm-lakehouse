@@ -189,6 +189,42 @@ models:
       - name: sub_committee_codes
         description: JSON array of codes of the committee's subcommittees.
 
+  - name: stg_sejm__committee_members
+    description: >
+      Members of committees and subcommittees over the whole term, former ones included,
+      one row per membership period. A deputy who left a committee and rejoined it has a
+      row per period (distinct join_date). Functions held within the period are in
+      `functions`.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [deputy_key, committee_code, join_date]
+    columns:
+      - name: committee_member_key
+        description: Surrogate PK of `(term, committee_code, deputy id, join_date)`.
+        data_tests: [unique, not_null]
+      - name: deputy_key
+        description: Deputy of the term (stg_sejm__deputies.deputy_key).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__deputies')
+                field: deputy_key
+      - name: committee_code
+        description: Code of the committee or subcommittee.
+        data_tests: [not_null]
+      - name: join_date
+        data_tests: [not_null]
+      - name: leave_date
+        description: Day the deputy left the committee, NULL while still a member.
+      - name: current_function_name
+        description: Current function in the committee (e.g. członek, przewodniczący); NULL once the period has ended.
+      - name: functions
+        description: >
+          JSON array of the functions held within the period:
+          [{appointmentDate, dismissalDate, functionType, name}].
+
   - name: stg_sejm__committee_sittings
     description: Committee sittings, one row per term, committee and sitting number.
     data_tests:
