@@ -89,9 +89,10 @@ models:
   - name: int_sejm__committee_transcripts
     description: >
       Committee meetings with a published record, one row per record (transcript_key). A
-      joint sitting of several committees is one meeting with one record; the API often
-      publishes it under only one of the committees, so committee_codes comes from
-      int_sejm__committee_meeting_committees (joint_with). Gives the utterances (keyed by
+      joint sitting of several committees is one meeting with one record, published under
+      each committee's sitting; committee_codes comes from
+      int_sejm__committee_meeting_committees (joint_with), so it is complete even when the
+      record HTML was fetched for only some of those sittings. Gives the utterances (keyed by
       transcript_key) their sitting date.
     columns:
       - name: transcript_key
@@ -103,9 +104,9 @@ models:
         description: Date of the sitting; one per record (a record on two dates fails the unique test).
         data_tests: [not_null]
       - name: started_at
-        description: Earliest start among the committee sittings the record is published under.
+        description: Earliest start among the committee sittings the record was fetched for.
       - name: ended_at
-        description: Latest end among the committee sittings the record is published under.
+        description: Latest end among the committee sittings the record was fetched for.
       - name: committee_codes
         description: Codes of all committees that held the meeting, sorted.
         data_tests: [not_null]
@@ -114,9 +115,6 @@ models:
         data_tests: [not_null]
       - name: is_joint
         description: Meeting held jointly by several committees.
-        data_tests: [not_null]
-      - name: committee_sittings_count
-        description: Number of committee sittings the API published the record under.
         data_tests: [not_null]
       - name: utterances_count
         description: Number of speaker turns parsed from the record.
