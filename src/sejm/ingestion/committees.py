@@ -1,3 +1,5 @@
+from collections.abc import Callable, Sequence
+
 import polars as pl
 from polars import Boolean, Int32, Int64, List, String, Struct
 
@@ -219,3 +221,24 @@ def fetch_committee_html(
         return client.fetch_data(endpoint, term).text
     except SejmApiNotFound:
         return None
+
+
+async def fetch_committee_htmls(
+    client: SejmApiClient,
+    sittings: Sequence[tuple[str, int]],
+    term: int,
+    batch_size: int = 5,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> list[str | None]:
+    """Fetch HTML content for multiple committee sittings concurrently."""
+    endpoints = [
+        f"committees/{code}/sittings/{num}/html" for code, num in sittings
+    ]
+    responses = await client.afetch_data(
+        endpoints,
+        term=term,
+        batch_size=batch_size,
+        ignore_not_found=True,
+        on_progress=on_progress,
+    )
+    return [resp.text if resp is not None else None for resp in responses]

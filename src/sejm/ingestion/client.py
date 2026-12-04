@@ -1,6 +1,8 @@
+import asyncio
 import logging
 import os
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable, Sequence
 from time import sleep
 from typing import Self
 
@@ -105,17 +107,32 @@ class SejmApiClient:
         self,
         base_url: str = DEFAULT_BASE_URL,
         proxy: str | None = None,
-        timeout: float = 30.0,
+        timeout: float = 60.0,
     ):
         if proxy is None:
             proxy = proxy_url_from_env()
         self.base_url = base_url.rstrip("/")
+        self._proxy = proxy
+        self._timeout = timeout
         self._client = httpx.Client(timeout=timeout, proxy=proxy)
 
     @staticmethod
     def _build_url(base_url: str, endpoint: str, term: int | str | None) -> str:
         term_prefix = f"term{term}/" if term else ""
         return f"{base_url}/{term_prefix}{endpoint.lstrip('/')}"
+
+    @staticmethod
+    def _validate_response(
+        response: httpx.Response, url: str
+    ) -> httpx.Response:
+        if response.status_code == 404:
+            raise SejmApiNotFound(
+                url=url, response=response, request=response.request
+            )
+        response.raise_for_status()
+        if "request reject" in response.text:
+            raise SejmApiRejected(url)
+        return response
 
     @retry(
         stop=stop_after_attempt(3),
@@ -128,14 +145,7 @@ class SejmApiClient:
     @limits(calls=1, period=1)
     def _get(self, url: str, **kwargs) -> httpx.Response:
         response = self._client.get(url, **kwargs)
-        if response.status_code == 404:
-            raise SejmApiNotFound(
-                url=url, response=response, request=response.request
-            )
-        response.raise_for_status()
-        if "request reject" in response.text:
-            raise SejmApiRejected(url)
-        return response
+        return self._validate_response(response, url)
 
     def get(self, url: str, **kwargs) -> httpx.Response:
         return self._get(url, **kwargs)
@@ -153,6 +163,114 @@ class SejmApiClient:
         """
         return self.get(
             self._build_url(self.base_url, endpoint, term), **kwargs
+        )
+
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=api_wait_strategy,
+        retry=retry_if_exception(is_api_retryable),
+        before_sleep=before_sleep_log(logger, logging.WARNING),
+        reraise=True,
+    )
+    async def _aget_one(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        wait_turn: Callable[[], Awaitable[None]] | None = None,
+        **kwargs,
+    ) -> httpx.Response:
+        if wait_turn is not None:
+            await wait_turn()
+        response = await client.get(url, **kwargs)
+        return self._validate_response(response, url)
+
+    async def aget(
+        self,
+        urls: Sequence[str],
+        batch_size: int = 5,
+        *,
+        ignore_not_found: bool = False,
+        min_interval: float = 0.2,
+        on_progress: Callable[[int, int], None] | None = None,
+        **kwargs,
+    ) -> list[httpx.Response | None]:
+        """Fetch multiple URLs concurrently, keeping at most `batch_size` requests in flight.
+
+        Preserves the order of `urls` in the returned list. When `ignore_not_found=True`,
+        404 responses yield `None` in their slot instead of raising `SejmApiNotFound`.
+        `min_interval` spaces out request starts (seconds) to avoid burst traffic when the
+        API responds quickly.
+        """
+        if batch_size < 1:
+            raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+        total = len(urls)
+        if total == 0:
+            return []
+
+        sem = asyncio.Semaphore(batch_size)
+        pace_lock = asyncio.Lock()
+        next_allowed = 0.0
+        completed = 0
+
+        async def wait_turn() -> None:
+            nonlocal next_allowed
+            if min_interval <= 0:
+                return
+            async with pace_lock:
+                wait = next_allowed - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                next_allowed = time.monotonic() + min_interval
+
+        limits = httpx.Limits(
+            max_connections=max(batch_size, 20),
+            max_keepalive_connections=batch_size,
+        )
+        async with httpx.AsyncClient(
+            timeout=self._timeout, proxy=self._proxy, limits=limits
+        ) as client:
+
+            async def fetch(url: str) -> httpx.Response | None:
+                nonlocal completed
+                async with sem:
+                    try:
+                        resp: httpx.Response | None = await self._aget_one(
+                            client, url, wait_turn=wait_turn, **kwargs
+                        )
+                    except SejmApiNotFound:
+                        if not ignore_not_found:
+                            raise
+                        resp = None
+                completed += 1
+                if on_progress is not None:
+                    on_progress(completed, total)
+                return resp
+
+            return list(await asyncio.gather(*(fetch(url) for url in urls)))
+
+    async def afetch_data(
+        self,
+        endpoints: Sequence[str],
+        term: int | str | None = None,
+        batch_size: int = 5,
+        *,
+        ignore_not_found: bool = False,
+        min_interval: float = 0.2,
+        on_progress: Callable[[int, int], None] | None = None,
+        **kwargs,
+    ) -> list[httpx.Response | None]:
+        """Async batch counterpart of `fetch_data`."""
+        urls = [
+            self._build_url(self.base_url, endpoint, term)
+            for endpoint in endpoints
+        ]
+        return await self.aget(
+            urls,
+            batch_size=batch_size,
+            ignore_not_found=ignore_not_found,
+            min_interval=min_interval,
+            on_progress=on_progress,
+            **kwargs,
         )
 
     def close(self) -> None:

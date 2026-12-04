@@ -203,10 +203,13 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
 
 class SejmApiResource(dg.ConfigurableResource):
     base_url: str = "https://api.sejm.gov.pl/sejm"
+    timeout: float = 60.0
     _client: SejmApiClient = PrivateAttr()
 
     def setup_for_execution(self, context) -> None:
-        self._client = SejmApiClient(base_url=self.base_url)
+        self._client = SejmApiClient(
+            base_url=self.base_url, timeout=self.timeout
+        )
 
     def teardown_after_execution(self, context) -> None:
         self._client.close()

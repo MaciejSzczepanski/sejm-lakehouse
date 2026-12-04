@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,7 @@ from orchestration.resources import DuckLakeResource, SejmApiResource
 from sejm.ingestion.client import SejmApiNotFound  # the class the client raises
 from src.sejm.ingestion.committees import (
     fetch_committee_details,
-    fetch_committee_html,
+    fetch_committee_htmls,
     fetch_committee_members,
     fetch_committee_sittings,
     fetch_committees_list,
@@ -56,6 +57,7 @@ class CommitteeSittingHtmlConfig(dg.Config):
     # A sitting whose HTML is still 404 this many days after the sitting date is no longer
     # asked for; the record is taken as never published.
     retry_404_days: int = 60
+    batch_size: int = 5
 
 
 @dg.asset(
@@ -224,25 +226,38 @@ WHERE
             .to_dicts()
         )
     context.log.info(f"{len(rows)} committee sittings to fetch the HTML of")
+    if not rows:
+        return pl.DataFrame([], schema=_COMMITTEE_SITTING_HTML_SCHEMA)
 
-    output = []
-    for row in rows:
-        attempted_at = datetime.now(tz=WARSAW_TZ)
-        html = fetch_committee_html(
-            sejm_api.client, row["code"], row["num"], term
+    def log_progress(completed: int, total: int) -> None:
+        if completed % 100 == 0 or completed == total:
+            context.log.info(f"Fetched {completed}/{total} committee sittings")
+
+    sittings = [(row["code"], row["num"]) for row in rows]
+    htmls = asyncio.run(
+        fetch_committee_htmls(
+            sejm_api.client,
+            sittings,
+            term,
+            batch_size=config.batch_size,
+            on_progress=log_progress,
         )
-        output.append(
-            {
-                "committee_sitting_key": row["committee_sitting_key"],
-                "term": row["term"],
-                "code": row["code"],
-                "num": row["num"],
-                "http_status": 404 if html is None else 200,
-                "attempts": (row["attempts"] or 0) + 1,
-                "first_attempt_at": row["first_attempt_at"] or attempted_at,
-                "last_attempt_at": attempted_at,
-                "html": html,
-            }
-        )
+    )
+
+    attempted_at = datetime.now(tz=WARSAW_TZ)
+    output = [
+        {
+            "committee_sitting_key": row["committee_sitting_key"],
+            "term": row["term"],
+            "code": row["code"],
+            "num": row["num"],
+            "http_status": 404 if html is None else 200,
+            "attempts": (row["attempts"] or 0) + 1,
+            "first_attempt_at": row["first_attempt_at"] or attempted_at,
+            "last_attempt_at": attempted_at,
+            "html": html,
+        }
+        for row, html in zip(rows, htmls, strict=True)
+    ]
     # Explicit schema: an empty run still yields a frame with the table's columns.
     return pl.DataFrame(output, schema=_COMMITTEE_SITTING_HTML_SCHEMA)
