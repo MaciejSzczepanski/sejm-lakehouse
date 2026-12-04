@@ -31,7 +31,11 @@ sejm:
       # One DuckDB instance serves all dbt threads, so this caps dbt as a whole. Past it
       # DuckDB spills joins/aggregations to temp_directory instead of growing (by default
       # it would take 80% of RAM, and an in-memory database spills to ./.tmp).
-      settings:
+      # config_options, not settings: dbt-duckdb re-runs every `settings` entry as SET on each
+      # new cursor, and DuckDB refuses to SET temp_directory once something has spilled there
+      # ("Cannot switch temporary directory after the current one has been used"), which
+      # crashed the end of any run that spilled. config_options are applied once, at connect.
+      config_options:
         memory_limit: "{{ env_var('DBT_DUCKDB_MEMORY_LIMIT', '4GB') }}"
         temp_directory: "{{ env_var('DBT_DUCKDB_TEMP_DIRECTORY', '/tmp/dbt-duckdb') }}"
       database: lake
