@@ -216,8 +216,9 @@ WHERE
 """
     with lake.connect() as con:
         rows = (
-            con.execute(
-                query, {"term": term, "retry_404_days": config.retry_404_days}
+            con.sql(
+                query,
+                params={"term": term, "retry_404_days": config.retry_404_days},
             )
             .pl()
             .to_dicts()

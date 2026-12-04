@@ -14,7 +14,7 @@ FROM raw.committee_sitting_html
 WHERE term = $term AND http_status = 200
 """
     with lake.connect() as con:
-        return con.execute(query, {"term": term}).pl()
+        return con.sql(query, params={"term": term}).pl()
 
 
 def _counts(df: pl.DataFrame, column: str) -> dict[str, int]:

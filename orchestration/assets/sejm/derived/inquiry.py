@@ -44,7 +44,7 @@ FROM raw.{table}
 WHERE term = $term
 """
     with lake.connect() as con:
-        return con.execute(query, {"term": term}).pl()
+        return con.sql(query, params={"term": term}).pl()
 
 
 @dg.asset(

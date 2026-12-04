@@ -130,12 +130,14 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         with self.lake.connect() as con:
             # Tables are owned by the migrations; say so instead of DuckDB's bare
             # "Table ... does not exist" from the DELETE/INSERT below.
+            # fetchall, not fetchone: since DuckDB 2.0 a result that was not read to the
+            # end blocks register() below ("connection has an unfinished result").
             exists = con.execute(
                 "SELECT count(*) FROM duckdb_tables() WHERE database_name = "
                 "current_database() AND schema_name = $s AND table_name = $t",
                 {"s": schema, "t": table},
-            ).fetchone()
-            if not exists or not exists[0]:
+            ).fetchall()
+            if not exists or not exists[0][0]:
                 raise dg.Failure(
                     f"table {schema}.{table} does not exist - add it in a migration "
                     "(src/sejm/lake/migrations) and run `make db-upgrade`"
@@ -179,13 +181,14 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         )
         query = f"SELECT * FROM {_ident(schema, table)}"
         with self.lake.connect() as con:
+            # con.sql(...).pl(): DuckDB 2.0 dropped .pl() from execute() results.
             if context.has_partition_key:
-                df = con.execute(
+                df = con.sql(
                     f"{query} WHERE _dagster_partition_key = $pk",
-                    {"pk": context.partition_key},
+                    params={"pk": context.partition_key},
                 ).pl()
             else:
-                df = con.execute(query).pl()
+                df = con.sql(query).pl()
             json_columns = [
                 row[0]
                 for row in con.execute(
