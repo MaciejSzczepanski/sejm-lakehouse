@@ -17,7 +17,7 @@ WITH activity AS (
         committee_code,
         deputy_key,
         term,
-        sitting_date,
+        meeting_date,
         meeting_committees_count,
         member_of_meeting_committees_count,
         is_committee_member,
@@ -40,14 +40,14 @@ meetings AS (
         ended_at,
         committee_codes AS meeting_committee_codes,
         is_joint
-    FROM {{ ref('int_sejm__committee_transcripts') }}
+    FROM {{ ref('int_sejm__committee_meetings') }}
 ),
 
 meeting_committees AS (
     SELECT
         transcript_key,
         committee_code,
-        sitting_number AS committee_sitting_number
+        committee_sitting_number
     FROM {{ ref('int_sejm__committee_meeting_committees') }}
 ),
 
@@ -126,10 +126,10 @@ SELECT  -- noqa: ST06
     a.term,
 
     -- meeting: when, how long, which committees
-    a.sitting_date,
-    d.year AS sitting_year,
-    d.month AS sitting_month,
-    d.day_of_week AS sitting_day_of_week,
+    a.meeting_date,
+    d.year AS meeting_year,
+    d.month AS meeting_month,
+    d.day_of_week AS meeting_day_of_week,
     m.started_at,
     m.ended_at,
     m.is_joint,
@@ -152,9 +152,9 @@ SELECT  -- noqa: ST06
     dp.last_name,
 
     -- deputy: on the meeting date
-    cp.club_id AS club_id_at_sitting,
-    cl.club_name AS club_name_at_sitting,
-    extract(YEAR FROM age(a.sitting_date, dp.birth_date)) AS age_at_sitting,
+    cp.club_id AS club_id_at_meeting,
+    cl.club_name AS club_name_at_meeting,
+    extract(YEAR FROM age(a.meeting_date, dp.birth_date)) AS age_at_meeting,
 
     -- deputy: as they stand now (latest snapshot)
     dp.current_club_id,
@@ -200,10 +200,10 @@ LEFT JOIN deputies AS dp ON a.deputy_key = dp.deputy_key
 LEFT JOIN club_periods AS cp
     ON
         a.deputy_key = cp.deputy_key
-        AND a.sitting_date >= cp.valid_from
-        AND a.sitting_date < cp.valid_to
+        AND a.meeting_date >= cp.valid_from
+        AND a.meeting_date < cp.valid_to
 LEFT JOIN clubs AS cl
     ON
         a.term = cl.term
         AND cp.club_id = cl.club_id
-LEFT JOIN dates AS d ON a.sitting_date = d.date
+LEFT JOIN dates AS d ON a.meeting_date = d.date

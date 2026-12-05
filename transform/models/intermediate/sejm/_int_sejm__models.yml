@@ -86,22 +86,24 @@ models:
         description: Number of club deputies who cast this vote.
         data_tests: [not_null]
 
-  - name: int_sejm__committee_transcripts
+  - name: int_sejm__committee_meetings
     description: >
-      Committee meetings with a published record, one row per record (transcript_key). A
-      joint sitting of several committees is one meeting with one record, published under
-      each committee's sitting; committee_codes comes from
+      Committee meetings with a published record, one row per record (transcript_key).
+      Naming across the committee models: a *sitting* is one committee's numbered sitting as
+      the API lists it (stg_sejm__committee_sittings, committee_sitting_key); a *meeting* is
+      the physical event with one record. A joint meeting of several committees is one
+      meeting and one sitting of each of them. committee_codes comes from
       int_sejm__committee_meeting_committees (joint_with), so it is complete even when the
       record HTML was fetched for only some of those sittings. Gives the utterances (keyed by
-      transcript_key) their sitting date.
+      transcript_key) their meeting date.
     columns:
       - name: transcript_key
         description: sha256 of the record HTML; key of stg_sejm__committee_utterances.
         data_tests: [unique, not_null]
       - name: term
         data_tests: [not_null]
-      - name: sitting_date
-        description: Date of the sitting; one per record (a record on two dates fails the unique test).
+      - name: meeting_date
+        description: Date of the meeting; one per record (a record on two dates fails the unique test).
         data_tests: [not_null]
       - name: started_at
         description: Earliest start among the committee sittings the record was fetched for.
@@ -122,9 +124,10 @@ models:
   - name: int_sejm__committee_meeting_committees
     description: >
       Committees of each committee meeting with a published record, one row per (record,
-      committee): the committees of the sittings carrying the record and their joint_with
-      partners. joint_with entries with num 0 (another committee's opinion taken, not a
-      joint sitting) are left out.
+      committee) - that is, one row per committee sitting held at the meeting: the
+      committees of the sittings carrying the record and their joint_with partners.
+      joint_with entries with num 0 (another committee's opinion taken, not a joint sitting)
+      are left out.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -137,7 +140,7 @@ models:
         data_tests: [not_null]
       - name: committee_code
         data_tests: [not_null]
-      - name: sitting_number
+      - name: committee_sitting_number
         description: The committee's sitting number for the meeting.
         data_tests: [not_null]
       - name: committee_sitting_key
@@ -227,7 +230,7 @@ models:
           name resolves; NULL otherwise, also for government members who are deputies.
       - name: deputy_match_method
         description: How the name was resolved (int_sejm__committee_speaker_deputies.match_method).
-      - name: sitting_date
+      - name: meeting_date
         data_tests: [not_null]
       - name: labelled_outside_committee
         description: >

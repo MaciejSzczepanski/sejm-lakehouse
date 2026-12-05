@@ -14,7 +14,7 @@ models:
     columns:
       - name: meeting_committee_deputy_key
         data_tests: [unique, not_null]
-      - name: sitting_date
+      - name: meeting_date
         data_tests: [not_null]
       - name: committee_name
         data_tests: [not_null]
@@ -22,18 +22,18 @@ models:
         description: The committee's sitting number for the meeting.
       - name: deputy_name
         data_tests: [not_null]
-      - name: club_id_at_sitting
+      - name: club_id_at_meeting
         description: Club of the deputy on the meeting date (NULL if in none).
-      - name: club_name_at_sitting
-        description: Full name of club_id_at_sitting.
-      - name: age_at_sitting
+      - name: club_name_at_meeting
+        description: Full name of club_id_at_meeting.
+      - name: age_at_meeting
         description: Full years of age on the meeting date.
       - name: current_club_id
         description: The deputy's club now (latest deputy snapshot), not on the meeting date.
       - name: is_deputy_active
         description: >
           Mandate active now (latest deputy snapshot). Deputy attributes other than the
-          *_at_sitting ones describe the deputy as they stand now.
+          *_at_meeting ones describe the deputy as they stand now.
         data_tests: [not_null]
       - name: inactive_cause
         description: Why the mandate ended (e.g. Zrzeczenie, Zgon); NULL while active.
@@ -50,3 +50,74 @@ models:
       - name: committee_attribution_weight
         description: Share of the deputy's presence attributed to this committee; sums to 1 per (meeting, deputy).
         data_tests: [not_null]
+
+  - name: obt_sejm__committee_sittings
+    description: >
+      Committee sittings with a published record, one row per (meeting, committee of the
+      meeting) - a joint meeting is one sitting of each of its committees. members_* and
+      outside_* are the committee's own (membership on the meeting date); utterances_*,
+      chars, tokens and duration describe the whole meeting and repeat on every committee
+      row of a joint meeting, see the model header.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [transcript_key, committee_code]
+    columns:
+      - name: meeting_committee_key
+        description: Surrogate PK of (transcript_key, committee_code).
+        data_tests: [unique, not_null]
+      - name: committee_sitting_key
+        description: The committee's sitting (stg_sejm__committee_sittings).
+        data_tests: [unique, not_null]
+      - name: transcript_key
+        description: The meeting (its record).
+        data_tests: [not_null]
+      - name: meeting_date
+        data_tests: [not_null]
+      - name: meeting_duration
+        description: ended_at - started_at; NULL when the API gives no end time (end = start).
+      - name: is_joint
+        description: Meeting held jointly by several committees.
+        data_tests: [not_null]
+      - name: meeting_committees_count
+        description: Number of committees that held the meeting.
+        data_tests: [not_null]
+      - name: committee_name
+        data_tests: [not_null]
+      - name: committee_sitting_number
+        description: The committee's sitting number for the meeting.
+        data_tests: [not_null]
+      - name: members_count
+        description: Members of the committee on the meeting date - the denominator of activity rates.
+        data_tests: [not_null]
+      - name: members_spoken_count
+        description: Members of the committee who spoke at the meeting.
+      - name: members_spoken_share
+        description: members_spoken_count / members_count; NULL without members.
+      - name: members_utterances_count
+        description: Speaker turns of the committee's members.
+      - name: outside_speakers_count
+        description: >
+          Deputies who spoke and were members of none of the meeting's committees (by
+          membership, not the record's "spoza składu" label).
+      - name: outside_utterances_count
+        description: Speaker turns of those deputies.
+      - name: utterances_count
+        description: All speaker turns of the meeting (whole meeting).
+        data_tests: [not_null]
+      - name: presiding_utterances_count
+        description: Turns of the person presiding.
+      - name: deputy_utterances_count
+        description: Turns of deputies (incl. Sejm presidium members) not presiding.
+      - name: government_utterances_count
+        description: Turns of members of the government.
+      - name: legislator_utterances_count
+        description: Turns of the Sejm legislative office (Biuro Legislacyjne).
+      - name: other_utterances_count
+        description: Everyone else - witnesses, guests, senators, unidentified.
+      - name: deputy_speakers_count
+        description: Distinct deputies (resolved deputy_key) who spoke, presiding included.
+      - name: tokens_count
+        description: Words of all turns - runs of letters and digits (a decimal like 1,5 counts as two).
+      - name: utterance_tokens_median
+        description: Median words per turn, presiding turns left out.

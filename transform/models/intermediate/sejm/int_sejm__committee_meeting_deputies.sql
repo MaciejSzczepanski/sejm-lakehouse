@@ -20,15 +20,15 @@ WITH meetings AS (
     SELECT
         transcript_key,
         term,
-        sitting_date
-    FROM {{ ref('int_sejm__committee_transcripts') }}
+        meeting_date
+    FROM {{ ref('int_sejm__committee_meetings') }}
 ),
 
 meeting_committees AS (
     SELECT
         mc.transcript_key,
         mc.term,
-        m.sitting_date,
+        m.meeting_date,
         mc.committee_code,
         mc.meeting_committees_count
     FROM {{ ref('int_sejm__committee_meeting_committees') }} AS mc
@@ -45,8 +45,8 @@ members AS (
         ON
             mc.term = ms.term
             AND mc.committee_code = ms.committee_code
-            AND mc.sitting_date >= ms.valid_from
-            AND mc.sitting_date < ms.valid_to
+            AND mc.meeting_date >= ms.valid_from
+            AND mc.meeting_date < ms.valid_to
 ),
 
 speeches AS (
@@ -94,7 +94,7 @@ flagged AS (
         sp.committee_code,
         sp.deputy_key,
         mc.term,
-        mc.sitting_date,
+        mc.meeting_date,
         mc.meeting_committees_count,
         f.function_type AS committee_function_type,
         s.labelled_outside_committee,
@@ -121,8 +121,8 @@ flagged AS (
             mc.term = f.term
             AND sp.committee_code = f.committee_code
             AND sp.deputy_key = f.deputy_key
-            AND mc.sitting_date >= f.valid_from
-            AND mc.sitting_date < f.valid_to
+            AND mc.meeting_date >= f.valid_from
+            AND mc.meeting_date < f.valid_to
 ),
 
 counted AS (
@@ -147,7 +147,7 @@ SELECT
     committee_code,
     deputy_key,
     term,
-    sitting_date,
+    meeting_date,
     meeting_committees_count,
     member_of_meeting_committees_count,
     is_committee_member,

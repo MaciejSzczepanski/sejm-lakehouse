@@ -16,7 +16,10 @@ WITH utterances AS (
         outside_committee,
         government_function,
         utterance_text,
-        char_count
+        char_count,
+        -- words: runs of letters and digits, Polish letters included (\p{L})
+        coalesce(len(regexp_extract_all(utterance_text, '[\p{L}\p{N}]+')), 0)
+            AS utterance_tokens_count
     FROM {{ ref('stg_sejm__committee_utterances') }}
 ),
 
@@ -32,15 +35,15 @@ speakers AS (
 meetings AS (
     SELECT
         transcript_key,
-        sitting_date
-    FROM {{ ref('int_sejm__committee_transcripts') }}
+        meeting_date
+    FROM {{ ref('int_sejm__committee_meetings') }}
 )
 
 SELECT
     u.utterance_key,
     u.transcript_key,
     u.term,
-    m.sitting_date,
+    m.meeting_date,
     u.utterance_number,
     u.speaker_label,
     u.speaker_type,
@@ -52,7 +55,8 @@ SELECT
     u.outside_committee AS labelled_outside_committee,
     u.government_function,
     u.utterance_text,
-    u.char_count
+    u.char_count,
+    u.utterance_tokens_count
 FROM utterances AS u
 LEFT JOIN speakers AS s
     ON

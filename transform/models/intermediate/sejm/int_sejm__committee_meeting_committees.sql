@@ -1,8 +1,8 @@
 -- The committees that held each committee meeting with a published record, one row per
--- (record, committee). A meeting is one physical sitting, identified by its record
+-- (record, committee). A meeting is the physical event, identified by its record
 -- (transcript_key).
 --
--- For a joint sitting the API usually publishes the record under only one of the committees
+-- For a joint meeting the API usually publishes the record under only one of the committees
 -- (the others answer 404), so the committees sharing a transcript_key are not all the
 -- committees of the meeting. They come from joint_with of the sittings carrying the record,
 -- plus the committees of those sittings themselves.
@@ -84,7 +84,7 @@ SELECT
     mc.transcript_key,
     mc.term,
     mc.committee_code,
-    mc.sitting_number,
+    mc.sitting_number AS committee_sitting_number,
     s.committee_sitting_key,
     mc.has_record,
     count(*) OVER (PARTITION BY mc.transcript_key) AS meeting_committees_count

@@ -1,7 +1,7 @@
--- One row per committee meeting with a published record (transcript_key). A joint sitting of
+-- One row per committee meeting with a published record (transcript_key). A joint meeting of
 -- several committees is one meeting; committee_codes lists all its committees, taken from
 -- int_sejm__committee_meeting_committees (joint_with), not only those whose sitting we have the
--- record HTML for. Grouping by sitting_date (not any_value) keeps a record held on two dates
+-- record HTML for. Grouping by the sitting date (not any_value) keeps a record held on two dates
 -- as two rows, which the unique test on transcript_key then catches.
 WITH transcripts AS (
     SELECT
@@ -34,7 +34,7 @@ records AS (
     SELECT
         t.transcript_key,
         s.term,
-        s.sitting_date,
+        s.sitting_date AS meeting_date,
         min(s.started_at) AS started_at,
         max(s.ended_at) AS ended_at,
         any_value(t.utterances_count) AS utterances_count
@@ -46,7 +46,7 @@ records AS (
 SELECT
     r.transcript_key,
     r.term,
-    r.sitting_date,
+    r.meeting_date,
     r.started_at,
     r.ended_at,
     mc.committee_codes,
