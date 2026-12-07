@@ -201,6 +201,12 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         return _decode_json_columns(df, json_columns)
 
 
+# Concurrency pool of every asset that calls the Sejm API (pool= on the asset). The limit is in
+# dagster_home/dagster.yaml (concurrency > pools); granularity "run" makes it a limit on the
+# runs that touch the API, not on single steps. definitions.py refuses an API asset without it.
+SEJM_API_POOL = "sejm_api"
+
+
 class SejmApiResource(dg.ConfigurableResource):
     base_url: str = "https://api.sejm.gov.pl/sejm"
     timeout: float = 60.0

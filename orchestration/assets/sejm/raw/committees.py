@@ -6,7 +6,7 @@ import dagster as dg
 import polars as pl
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import DuckLakeResource, SejmApiResource
+from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
 from sejm.ingestion.client import SejmApiNotFound  # the class the client raises
 from src.sejm.ingestion.committees import (
     fetch_committee_details,
@@ -67,6 +67,7 @@ class CommitteeSittingHtmlConfig(dg.Config):
     group_name="sejm",
     key_prefix="raw",
     partitions_def=term_partition,
+    pool=SEJM_API_POOL,
 )
 def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     term = int(context.partition_key)
@@ -99,6 +100,7 @@ def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     key_prefix="raw",
     partitions_def=term_partition,
     deps=[committees],
+    pool=SEJM_API_POOL,
 )
 def commmittes_sittings(
     context: dg.AssetExecutionContext,
@@ -129,7 +131,7 @@ def commmittes_sittings(
     kinds={"python", "polars"},
     name="committees_members",
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
     group_name="sejm",
     key_prefix="raw",
     partitions_def=term_partition,
@@ -171,7 +173,7 @@ def committees_members(
     kinds={"python", "polars"},
     name="committee_sitting_html",
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
     partitions_def=term_partition,
     group_name="sejm",
     key_prefix="raw",

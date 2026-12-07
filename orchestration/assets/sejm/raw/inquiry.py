@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import dagster as dg
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import DuckLakeResource, SejmApiResource
+from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
 from sejm.ingestion.config import CURRENT_TERM
 from sejm.ingestion.inquiry import (
     INQUIRY_TABLES,
@@ -35,7 +35,7 @@ def _max_last_modified(
         "write_mode": "upsert",
         "primary_key": "interpellation_key",
     },
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
 )
 def interpellations(
     context: dg.AssetExecutionContext,
@@ -62,7 +62,7 @@ def interpellations(
         "write_mode": "upsert",
         "primary_key": "written_question_key",
     },
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
 )
 def written_questions(
     context: dg.AssetExecutionContext,

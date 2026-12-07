@@ -9,7 +9,7 @@ select
     proceeding_num as sitting_number,
     date as sitting_date,
     num as statement_number,
-    member_i_d as member_id,
+    member_id,
     name as speaker_name,
     function as speaker_function,
     rapporteur as is_rapporteur,

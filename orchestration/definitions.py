@@ -15,19 +15,40 @@ from orchestration.assets.sejm.raw.votings import (
     voting_job,
 )
 from orchestration.resources import (
+    SEJM_API_POOL,
     DuckLakeResource,
     PolarsDuckLakeIOManager,
     SejmApiResource,
 )
 
+
+def _check_sejm_api_pool(assets: list) -> None:
+    """Every asset that uses the sejm_api resource must be in SEJM_API_POOL - otherwise its
+    runs bypass the limit on concurrent API runs (see dagster_home/dagster.yaml)."""
+    missing = [
+        a.node_def.name
+        for a in assets
+        if isinstance(a, dg.AssetsDefinition)
+        and "sejm_api" in a.required_resource_keys
+        and a.node_def.pool != SEJM_API_POOL
+    ]
+    if missing:
+        raise dg.DagsterInvariantViolationError(
+            f"assets using sejm_api without pool={SEJM_API_POOL!r}: {', '.join(missing)}"
+        )
+
+
 lake = DuckLakeResource()
 
+assets = [
+    *dg.load_assets_from_package_module(sejm_raw),
+    *dg.load_assets_from_package_module(sejm_derived),
+    sejm_dbt_models,
+]
+_check_sejm_api_pool(assets)
+
 defs = dg.Definitions(
-    assets=[
-        *dg.load_assets_from_package_module(sejm_raw),
-        *dg.load_assets_from_package_module(sejm_derived),
-        sejm_dbt_models,
-    ],
+    assets=assets,
     jobs=[
         interpellations_job,
         written_questions_job,

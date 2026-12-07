@@ -4,7 +4,7 @@ from orchestration.assets.sejm.partitions import (
     term_partition,
     voting_day_partition,
 )
-from orchestration.resources import SejmApiResource
+from orchestration.resources import SEJM_API_POOL, SejmApiResource
 from sejm.ingestion.config import CURRENT_TERM
 from src.sejm.ingestion.votings import (
     fetch_voting_day,
@@ -19,7 +19,7 @@ from src.utils.keys import parse_sitting_day_key
     group_name="sejm",
     partitions_def=voting_day_partition,
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
 )
 def voting_day(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     term, sitting, voting_date = parse_sitting_day_key(context.partition_key)
@@ -51,7 +51,7 @@ def sync_voting_partitions(
     key_prefix="raw",
     group_name="sejm",
     partitions_def=term_partition,
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
 )
 def voting_days(
     context: dg.AssetExecutionContext, sejm_api: SejmApiResource

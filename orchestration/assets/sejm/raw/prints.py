@@ -2,7 +2,7 @@ import dagster as dg
 import polars as pl
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import DuckLakeResource, SejmApiResource
+from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
 from src.sejm.ingestion.prints import (
     fetch_prints,
     fetch_process_details,
@@ -20,6 +20,7 @@ from utils.polars_schema import from_json
     key_prefix="raw",
     partitions_def=term_partition,
     metadata={"write_mode": "append"},
+    pool=SEJM_API_POOL,
 )
 def prints(
     context: dg.AssetExecutionContext, sejm_api: SejmApiResource
@@ -36,6 +37,7 @@ def prints(
     group_name="sejm",
     key_prefix="raw",
     partitions_def=term_partition,
+    pool=SEJM_API_POOL,
 )
 def process_details(
     context: dg.AssetExecutionContext,

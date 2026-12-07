@@ -9,7 +9,7 @@ from orchestration.assets.sejm.partitions import (
     daily_ingestion_partition,
     term_partition,
 )
-from orchestration.resources import SejmApiResource
+from orchestration.resources import SEJM_API_POOL, SejmApiResource
 from sejm.ingestion.core import (
     extract_sitting_days,
     fetch_deputies,
@@ -25,7 +25,7 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
     group_name="sejm",
     partitions_def=daily_ingestion_partition,
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
 )
 def deputies(
     context: dg.AssetExecutionContext,
@@ -48,7 +48,7 @@ def deputies(
     group_name="sejm",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
 )
 def sittings(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     term = int(context.partition_key)

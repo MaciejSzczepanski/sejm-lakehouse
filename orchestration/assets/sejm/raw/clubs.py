@@ -2,7 +2,7 @@ import dagster as dg
 import polars as pl
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import SejmApiResource
+from orchestration.resources import SEJM_API_POOL, SejmApiResource
 from src.sejm.ingestion.clubs import fetch_club_detailed_members, fetch_clubs
 
 
@@ -10,7 +10,7 @@ from src.sejm.ingestion.clubs import fetch_club_detailed_members, fetch_clubs
     kinds={"python", "polars"},
     name="clubs",
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
     partitions_def=term_partition,
     group_name="sejm",
     key_prefix="raw",
@@ -23,7 +23,7 @@ def clubs(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     kinds={"python", "polars"},
     name="clubs_members",
     io_manager_key="lake_io_manager",
-    op_tags={"dagster/concurrency_key": "sejm_api"},
+    pool=SEJM_API_POOL,
     partitions_def=term_partition,
     group_name="sejm",
     key_prefix="raw",

@@ -2,7 +2,7 @@ import dagster as dg
 import polars as pl
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import SejmApiResource
+from orchestration.resources import SEJM_API_POOL, SejmApiResource
 from src.sejm.ingestion.groups import (
     get_bilateral_group_details,
     get_bilateral_groups,
@@ -16,6 +16,7 @@ from src.sejm.ingestion.groups import (
     key_prefix="raw",
     group_name="sejm",
     io_manager_key="lake_io_manager",
+    pool=SEJM_API_POOL,
 )
 def billateral_groups(
     context: dg.AssetExecutionContext, sejm_api: SejmApiResource
