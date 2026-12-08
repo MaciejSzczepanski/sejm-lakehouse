@@ -48,12 +48,18 @@ models:
         data_tests: [unique, not_null]
 
   - name: stg_sejm__statements
-    description: Statements from sitting transcripts, one row per statement of a sitting day.
+    description: >
+      Statements from sitting transcripts, one row per statement of a sitting day - metadata
+      only; the text is in stg_sejm__statement_transcripts and stg_sejm__statement_utterances.
+      Statement 0 (is_proceedings_record) is the course of the whole day as recorded by the
+      presiding officers.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, sitting_number, sitting_date, statement_number]
     columns:
+      - name: statement_key
+        data_tests: [unique, not_null]
       - name: sitting_day_key
         data_tests:
           - not_null
@@ -61,12 +67,208 @@ models:
               arguments:
                 to: ref('stg_sejm__sitting_days')
                 field: sitting_day_key
+      - name: is_proceedings_record
+        description: >
+          Statement 0 - the course of the whole sitting day as recorded by the presiding
+          officers (their turns, short turns of others, procedural notes), not one speaker's
+          statement. Filter it out for speeches of deputies.
+        data_tests: [not_null]
       - name: member_id
-        description: Speaker's id as given by the API (deputy id for deputies).
+        description: >
+          Speaker's id as given by the API - the deputy id, also for members of the government
+          who are deputies; NULL for statement 0 and speakers who are not deputies.
+      - name: speaker_function
+        description: Function of the speaker as given by the API; NULL for statement 0.
       - name: api_path
         description: API path of the statement's transcript, relative to api.sejm.gov.pl/sejm/.
-      - name: statement_html
-        description: Transcript of the statement (HTML).
+
+  - name: stg_sejm__statement_transcripts
+    description: >
+      Parsed statements, one row per statement of stg_sejm__statements with HTML. Computed in
+      Python (src/sejm/derived/statement_transcripts.py).
+    columns:
+      - name: statement_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__statements')
+                field: statement_key
+      - name: is_proceedings_record
+        description: >
+          Statement 0 - the course of the whole sitting day as recorded by the presiding
+          officers (their turns, short turns of others, procedural notes), not one speaker's
+          statement. Filter it out for speeches of deputies.
+        data_tests: [not_null]
+      - name: agenda_item_numbers
+        description: >
+          Numbers of the agenda items the statement is under, BIGINT[] ([22], [22, 23]);
+          [] for "Oświadczenia." and statements outside the agenda.
+      - name: agenda_title
+        description: Title of the agenda item(s) as published.
+      - name: speaker_label
+        description: Speaker heading of the statement, without the colon; NULL for statement 0.
+      - name: header_text
+        description: Text before the first turn - only in statement 0 (resumption, who presides).
+      - name: utterances_count
+        data_tests: [not_null]
+
+  - name: stg_sejm__statement_utterances
+    description: >
+      Speaker turns of the statements, one row per turn. A statement is its speaker's turn,
+      interrupted by turns of others woven in - mostly the presiding marshal - after which
+      the speaker resumes in a new turn; is_statement_speaker tells them apart. Statement 0
+      holds the turns of the presiding officers and the short ones of others in between.
+      Plenary labels carry no club.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [statement_key, utterance_number]
+    columns:
+      - name: utterance_key
+        data_tests: [unique, not_null]
+      - name: statement_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__statement_transcripts')
+                field: statement_key
+      - name: is_proceedings_record
+        description: >
+          Statement 0 - the course of the whole sitting day as recorded by the presiding
+          officers (their turns, short turns of others, procedural notes), not one speaker's
+          statement. Filter it out for speeches of deputies.
+        data_tests: [not_null]
+      - name: is_statement_speaker
+        description: >
+          Turn of the statement's own speaker (its heading); false for woven-in turns and
+          throughout statement 0.
+        data_tests: [not_null]
+      - name: speaker_label
+        description: Label as published, without the trailing colon.
+        data_tests: [not_null]
+      - name: speaker_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [deputy, sejm_presidium, government, other]
+      - name: speaker_name
+        description: >
+          Name from a deputy or Sejm presidium label; NULL for the bare "Marszałek" and for
+          government and other speakers.
+      - name: is_rapporteur
+        description: Poseł Sprawozdawca.
+        data_tests: [not_null]
+      - name: is_secretary
+        description: Sekretarz Poseł.
+        data_tests: [not_null]
+      - name: is_unspoken
+        description: Label marked "(tekst niewygłoszony)" - handed in, not delivered.
+        data_tests: [not_null]
+      - name: government_function
+        description: >
+          Title of a government speaker (speaker_type = government), as in the label: premier,
+          wicepremier, minister, sekretarz stanu, podsekretarz stanu, pełnomocnik rządu. NULL
+          for everyone else.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - premier
+                  - wicepremier
+                  - minister
+                  - sekretarz stanu
+                  - podsekretarz stanu
+                  - pełnomocnik rządu
+      - name: utterance_text
+        description: >
+          One line per paragraph, as published - transcriber's notes in parentheses
+          ("(Oklaski)", "(Głos z sali: ...)") kept.
+      - name: char_count
+        data_tests: [not_null]
+      - name: speech_text
+        description: >
+          utterance_text without the notes taken out as stg_sejm__statement_interjections -
+          the speaker's own words.
+      - name: speech_char_count
+        data_tests: [not_null]
+      - name: interjections_count
+        description: Notes taken out of the turn (rows of stg_sejm__statement_interjections).
+        data_tests: [not_null]
+      - name: linked_statement_numbers
+        description: >
+          Statement 0 only: numbers of the statements whose links follow the turn, BIGINT[] -
+          the presiding officer of the turn gave them the floor. [] elsewhere; links to
+          unspoken texts are left out.
+
+  - name: stg_sejm__statement_interjections
+    description: >
+      Transcriber's notes in parentheses taken out of the statement turns, one row per note:
+      verbal interjections ("(Poseł X: Wstyd!)", "(Głos z sali: ...)"), reactions of the room
+      ("(Oklaski)", "(Dzwonek)", "(Gwar na sali, dzwonek)") and procedural notes
+      ("(Przewodnictwo w obradach obejmuje ...)", "(Wicemarszałek wyłącza mikrofon, ...)").
+      Parentheses of the speech itself ("(druk nr 603)") stay in the text. Computed in Python
+      (src/sejm/derived/statement_interjections.py).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [utterance_key, interjection_number]
+    columns:
+      - name: interjection_key
+        data_tests: [unique, not_null]
+      - name: utterance_key
+        description: The turn the note is in.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__statement_utterances')
+                field: utterance_key
+      - name: statement_key
+        data_tests: [not_null]
+      - name: is_proceedings_record
+        description: >
+          Statement 0 - the course of the whole sitting day as recorded by the presiding
+          officers (their turns, short turns of others, procedural notes), not one speaker's
+          statement. Filter it out for speeches of deputies.
+        data_tests: [not_null]
+      - name: interjection_number
+        description: Order of the note in the turn, from 1.
+      - name: char_offset
+        description: Position of the opening parenthesis in utterance_text, from 0.
+        data_tests: [not_null]
+      - name: interjection_kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [verbal, reaction, procedural]
+      - name: event_types
+        description: >
+          Tags, VARCHAR[]. Reactions - applause, bell (the marshal's bell, mostly time up),
+          noise, commotion, laughter, off_microphone, desk_banging, standing, silence, walkout,
+          chanting, other; procedural - chair_change, chair_info, microphone_off,
+          microphone_on, gavel, break, resumption, opening, closing, ceremony, roll_call,
+          presentation; verbal - chanting (a group chants), recording (the speaker plays a
+          recording from a phone or tablet), or [].
+      - name: note_text
+        description: Text inside the parentheses.
+        data_tests: [not_null]
+      - name: speaker_label
+        description: Verbal only - who spoke, as written before the colon.
+      - name: speaker_type
+        description: Verbal only; audience is the room, the gallery or a group of deputies.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [deputy, sejm_presidium, government, audience, other]
+      - name: speaker_name
+        description: Verbal only - name from a deputy or Sejm presidium label.
+      - name: interjection_text
+        description: Verbal only - what was said.
 
   - name: stg_sejm__votings
     description: Votings, one row per term, sitting and voting number. Individual votes are in `votes` (JSON).

@@ -10,16 +10,21 @@ models:
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
-            combination_of_columns: [transcript_key, committee_code, deputy_key]
+            combination_of_columns: [term, committee_code, committee_sitting_number, deputy_id]
     columns:
       - name: meeting_committee_deputy_key
+        description: Surrogate PK of the row, for the unique test.
         data_tests: [unique, not_null]
+      - name: committee_sitting_number
+        description: The committee's sitting number for the meeting.
+        data_tests: [not_null]
+      - name: deputy_id
+        description: The deputy's number in the term (API MP id).
+        data_tests: [not_null]
       - name: meeting_date
         data_tests: [not_null]
       - name: committee_name
         data_tests: [not_null]
-      - name: committee_sitting_number
-        description: The committee's sitting number for the meeting.
       - name: deputy_name
         data_tests: [not_null]
       - name: club_id_at_meeting
@@ -57,20 +62,18 @@ models:
       meeting) - a joint meeting is one sitting of each of its committees. members_* and
       outside_* are the committee's own (membership on the meeting date); utterances_*,
       chars, tokens and duration describe the whole meeting and repeat on every committee
-      row of a joint meeting, see the model header.
+      row of a joint meeting (is_meeting_row picks one row per meeting), see the model
+      header.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
-            combination_of_columns: [transcript_key, committee_code]
+            combination_of_columns: [term, committee_code, committee_sitting_number]
     columns:
       - name: meeting_committee_key
-        description: Surrogate PK of (transcript_key, committee_code).
+        description: Surrogate PK of the row (meeting, committee), for the unique test.
         data_tests: [unique, not_null]
-      - name: committee_sitting_key
-        description: The committee's sitting (stg_sejm__committee_sittings).
-        data_tests: [unique, not_null]
-      - name: transcript_key
-        description: The meeting (its record).
+      - name: committee_sitting_number
+        description: The committee's sitting number for the meeting.
         data_tests: [not_null]
       - name: meeting_date
         data_tests: [not_null]
@@ -82,10 +85,13 @@ models:
       - name: meeting_committees_count
         description: Number of committees that held the meeting.
         data_tests: [not_null]
-      - name: committee_name
+      - name: is_meeting_row
+        description: >
+          One row per meeting (the row of its first committee by code): filter on it to sum
+          the whole-meeting measures across committees without counting a joint meeting
+          more than once.
         data_tests: [not_null]
-      - name: committee_sitting_number
-        description: The committee's sitting number for the meeting.
+      - name: committee_name
         data_tests: [not_null]
       - name: members_count
         description: Members of the committee on the meeting date - the denominator of activity rates.
@@ -116,8 +122,242 @@ models:
       - name: other_utterances_count
         description: Everyone else - witnesses, guests, senators, unidentified.
       - name: deputy_speakers_count
-        description: Distinct deputies (resolved deputy_key) who spoke, presiding included.
+        description: Distinct deputies (resolved by name) who spoke, presiding included.
       - name: tokens_count
         description: Words of all turns - runs of letters and digits (a decimal like 1,5 counts as two).
       - name: utterance_tokens_median
         description: Median words per turn, presiding turns left out.
+
+  - name: obt_sejm__deputy_party_discipline
+    description: >
+      Votes of deputies against the lines of the clubs, one row per (voting, deputy, club):
+      each deputy's vote is compared with the line of every club in the voting, the deputy's
+      own club included (deputy_club = voting_club). Incremental by sitting days.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - term
+              - sitting_number
+              - voting_number
+              - deputy_id
+              - voting_club
+    columns:
+      - name: deputy_voting_club_key
+        description: Surrogate PK of the row, for the unique test.
+        data_tests: [unique, not_null]
+      - name: deputy_id
+        description: The deputy's number in the term (API MP id).
+        data_tests: [not_null]
+      - name: deputy_club
+        description: The deputy's club as recorded in the voting.
+      - name: voting_club
+        description: The club whose line the vote is compared with.
+        data_tests: [not_null]
+      - name: sitting_day_key
+        description: >
+          Incremental bookkeeping only (macros/unprocessed_sitting_days.sql, the
+          delete+insert unique_key) - use term, sitting_number and voted_date to analyse.
+      - name: loaded_at
+        description: Incremental bookkeeping only - when the sitting day's votes were loaded.
+
+  - name: obt_sejm__statements
+    description: >
+      Plenary statements, one row per statement: the sitting day, the agenda item, the
+      speaker - a deputy described as in obt_sejm__committee_deputy_activity, with the club
+      on the sitting day - the presiding officer who gave the floor, and the measures of
+      int_sejm__statements (length, turns woven in, heckling, the room's reactions; see its
+      docs). Statement 0 of each day (is_proceedings_record) is the record of the presiding
+      officers, with no speaker; the model header lists the usual filters.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, sitting_number, sitting_date, statement_number]
+    columns:
+      - name: statement_key
+        description: Surrogate PK of the statement, for the unique test.
+        data_tests: [unique, not_null]
+      - name: statement_number
+        description: Number of the statement within the sitting day; 0 is the proceedings record.
+        data_tests: [not_null]
+      - name: sitting_date
+        data_tests: [not_null]
+      - name: is_proceedings_record
+        description: Statement 0, the record of the presiding officers - no speaker, counts 0 / NULL.
+        data_tests: [not_null]
+      - name: is_unspoken
+        description: A text handed in for the record, not delivered in the chamber.
+      - name: agenda_item_numbers
+        description: Agenda items the statement is under, BIGINT[]; [] outside the agenda.
+      - name: speaker_name
+        description: Speaker as the API gives them; NULL for statement 0.
+      - name: speaker_function
+        description: Speaker's function as the API gives it (Poseł, a minister, ...).
+      - name: deputy_id
+        description: >
+          The speaker as a deputy (API MP id), also when speaking as a member of the
+          government; NULL for others and statement 0. The deputy_* and other deputy columns
+          describe the deputy as they stand now, except the *_at_sitting ones.
+      - name: club_id_at_sitting
+        description: Club of the deputy on the sitting date (NULL if in none).
+      - name: club_name_at_sitting
+        description: Full name of club_id_at_sitting.
+      - name: age_at_sitting
+        description: Full years of age on the sitting date.
+      - name: current_club_id
+        description: The deputy's club now (latest deputy snapshot), not on the sitting date.
+      - name: presiding_deputy_id
+        description: >
+          The presiding officer who gave the speaker the floor (int_sejm__statements); NULL
+          for statement 0.
+      - name: speech_tokens_count
+        description: Words of the speaker's own turns (macros/count_tokens.sql).
+        data_tests: [not_null]
+
+  - name: obt_sejm__statement_interjections
+    description: >
+      Interjections in plenary statements - heckling, reactions of the room, procedural
+      notes - one row per transcriber's note, with who interjected, whose turn it hit, their
+      clubs on the sitting day, the statement, its agenda item and the officer presiding over
+      it. deputy_pair_key groups the heckling between two deputies regardless of direction;
+      the model header lists the usual filters.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - term
+              - sitting_number
+              - sitting_date
+              - statement_number
+              - utterance_number
+              - interjection_number
+    columns:
+      - name: interjection_key
+        description: Surrogate PK of the note, for the unique test.
+        data_tests: [unique, not_null]
+      - name: statement_number
+        description: Number of the statement within the sitting day; 0 is the proceedings record.
+        data_tests: [not_null]
+      - name: utterance_number
+        description: Speaker turn within the statement.
+        data_tests: [not_null]
+      - name: interjection_number
+        description: The note within the speaker turn.
+        data_tests: [not_null]
+      - name: deputy_pair_key
+        description: >
+          The two deputies of a verbal note - the interjecting one and the one whose turn it
+          is in - as an unordered pair: the same key whoever heckled whom. NULL unless both
+          are deputies (presidium members included) and differ.
+      - name: deputy_pair_label
+        description: The pair's names, alphabetically by surname ("A – B"); NULL with no pair.
+      - name: is_proceedings_record
+        description: >
+          The note is in statement 0, the record of the presiding officers - their turns and
+          short turns of others, not a speech.
+        data_tests: [not_null]
+      - name: agenda_item_numbers
+        description: Agenda items the statement is under, BIGINT[]; [] outside the agenda.
+      - name: agenda_title
+        description: Title of the agenda item(s) as published in the statement.
+      - name: statement_speaker_name
+        description: Speaker of the statement (API); NULL for statement 0.
+      - name: statement_speaker_function
+        description: Speaker's function as given by the API (e.g. a minister); NULL for deputies.
+      - name: statement_speaker_deputy_id
+        description: The statement's speaker, if a deputy (API MP id).
+      - name: statement_presiding_deputy_id
+        description: >
+          The presiding officer who gave the speaker the floor (int_sejm__statements);
+          NULL for statement 0, where the presiding officers speak themselves.
+      - name: interjection_kind
+        description: verbal (someone speaks), reaction (of the room) or procedural.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [verbal, reaction, procedural]
+      - name: event_types
+        description: Tags of the note, VARCHAR[] (see stg_sejm__statement_interjections).
+      - name: interjection_text
+        description: Verbal notes only - what was said.
+      - name: interjection_tokens_count
+        description: Words of interjection_text (macros/count_tokens.sql); 0 for non-verbal notes.
+        data_tests: [not_null]
+      - name: relative_position
+        description: Position of the note within the turn text, 0 (start) to 1 (end).
+      - name: interjector_type
+        description: Verbal notes only - deputy, sejm_presidium, government, audience or other.
+      - name: interjector_deputy_id
+        description: The interjecting deputy or presidium member, resolved by name (API MP id).
+      - name: interjector_club_id_at_sitting
+        description: Club of the interjecting deputy on the sitting day (NULL if in none).
+      - name: interrupted_speaker_type
+        description: Speaker of the turn the note is in - deputy, sejm_presidium, government, other.
+        data_tests: [not_null]
+      - name: interrupted_is_statement_speaker
+        description: >
+          The note is in the statement speaker's own turn; false - in a turn woven in (e.g.
+          the presiding officer's, heckled while calling to order).
+        data_tests: [not_null]
+      - name: interrupted_deputy_id
+        description: Deputy whose turn the note is in - heckled, or reacted to (API MP id).
+      - name: interrupted_club_id_at_sitting
+        description: Club of that deputy on the sitting day (NULL if in none).
+      - name: is_same_club
+        description: Both sides in the same club on the sitting day; NULL unless both have one.
+
+  - name: agg_sejm__deputy_pair_interjections
+    description: >
+      Heckling between two deputies, one row per pair of deputies and sitting day - the
+      verbal notes of obt_sejm__statement_interjections with a deputy_pair_key, summed up
+      with the direction, the place (speeches, presiding officer's turns, statement 0) and
+      the agenda items kept; sums further to a sitting, a month or the term. Deputies a and b
+      are the pair in alphabetical order, as in deputy_pair_label.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [deputy_pair_key, term, sitting_number, sitting_date]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "interjections_count = a_to_b_count + b_to_a_count"
+    columns:
+      - name: deputy_pair_sitting_day_key
+        description: Surrogate PK of the row (pair, sitting day), for the unique test.
+        data_tests: [unique, not_null]
+      - name: deputy_pair_key
+        description: The pair regardless of direction (obt_sejm__statement_interjections).
+        data_tests: [not_null]
+      - name: sitting_date
+        data_tests: [not_null]
+      - name: a_deputy_id
+        description: The first of the pair alphabetically (surname first), API MP id.
+        data_tests: [not_null]
+      - name: b_deputy_id
+        description: The second of the pair.
+        data_tests: [not_null]
+      - name: a_club_id_at_sitting
+        description: Club of deputy a on the sitting day (NULL if in none); b_* likewise.
+      - name: is_same_club
+        description: Both in the same club on the sitting day; NULL unless both have one.
+      - name: statements_count
+        description: Statements the notes are in (statement 0 included).
+      - name: agenda_item_numbers
+        description: Agenda items of those statements, BIGINT[]; [] when outside the agenda.
+      - name: agenda_titles
+        description: Titles of those agenda items, VARCHAR[].
+      - name: interjections_count
+        description: Verbal notes of either of the two in a turn of the other.
+        data_tests: [not_null]
+      - name: a_to_b_count
+        description: Notes of deputy a in turns of deputy b.
+      - name: b_to_a_count
+        description: Notes of deputy b in turns of deputy a.
+      - name: in_speeches_count
+        description: Notes in the speaker's own turn of a speech (statement 0 excluded).
+      - name: in_presiding_turns_count
+        description: Notes in a turn of the presiding officer - one of the two was presiding.
+      - name: in_proceedings_record_count
+        description: Notes in statement 0, the record of the presiding officers.
+      - name: interjection_tokens_count
+        description: Words of the notes' text (macros/count_tokens.sql).

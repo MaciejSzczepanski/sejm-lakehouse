@@ -17,6 +17,9 @@ models:
         data_tests: [not_null]
       - name: deputy_key
         data_tests: [not_null]
+      - name: deputy_id
+        description: The deputy's number in the term (API MP id), as in stg_sejm__deputies.
+        data_tests: [not_null]
       - name: vote
         data_tests: [not_null]
       - name: sitting_day_key
@@ -44,6 +47,9 @@ models:
         description: Surrogate key of `(voting_key, option_index)`, identifying an option on the list.
         data_tests: [not_null]
       - name: deputy_key
+        data_tests: [not_null]
+      - name: deputy_id
+        description: The deputy's number in the term (API MP id), as in stg_sejm__deputies.
         data_tests: [not_null]
       - name: vote
         data_tests: [not_null]
@@ -202,7 +208,7 @@ models:
     description: >
       Deputy names as written in committee records resolved to deputies, one row per (term,
       name label). Rules strongest first, a label resolves only to exactly one deputy - see
-      the model for the rules. Unresolved labels have deputy_key NULL.
+      macros/resolve_deputy_names.sql. Unresolved labels have deputy_key NULL.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -284,3 +290,253 @@ models:
           Share of the deputy's presence attributed to this committee, summing to 1 per
           (meeting, deputy); 0 on member_of_joint_committee rows.
         data_tests: [not_null]
+
+  - name: int_sejm__sitting_day_presiding_officers
+    description: >
+      Presiding officers of each sitting day - the Marshal, the vice-marshals, the senior
+      marshal - one row per sitting day, officer and role. From the list in the header of
+      statement 0 ("Na posiedzeniu przewodniczą marszałek Sejmu ... oraz wicemarszałkowie
+      ..."), the chair-change notes of the day and the officers' turns. Names the bare
+      "Marszałek" label of the plenary turns: the officer in the marshal role, when the day
+      has exactly one.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [sitting_day_key, presiding_role, presiding_name]
+    columns:
+      - name: presiding_officer_key
+        data_tests: [unique, not_null]
+      - name: sitting_day_key
+        data_tests: [not_null]
+      - name: presiding_role
+        description: >
+          marshal (Marszałek Sejmu), vice_marshal (wicemarszałek) or senior_marshal
+          (marszałek senior, who opens the first sitting of a term). An officer elected
+          during the day has a row for either role.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [marshal, vice_marshal, senior_marshal]
+      - name: presiding_name
+        description: Name as written in the record.
+        data_tests: [not_null]
+      - name: deputy_key
+        description: The officer as a deputy of the term (macros/resolve_deputy_names.sql).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__deputies')
+                field: deputy_key
+      - name: is_listed
+        description: >
+          Named in the list of presiding officers in the header of statement 0. Officers not
+          listed come from a chair-change note or a turn of theirs only.
+      - name: chair_takeovers_count
+        description: >
+          Notes of the day handing the chair to the officer ("Przewodnictwo w obradach
+          obejmuje ...").
+      - name: presiding_turns_count
+        description: >
+          Turns of the officer in the day's statements, statement 0 included; for the Marshal
+          also those under the bare "Marszałek" label.
+      - name: presided_statements_count
+        description: Statements of the day with at least one turn of the officer.
+
+  - name: int_sejm__statement_speaker_deputies
+    description: >
+      Deputy names as written in plenary statements (turn labels, interjections, the
+      presiding officers of the day) resolved to deputies, one row per (term, name label). Same rules as
+      int_sejm__committee_speaker_deputies (macros/resolve_deputy_names.sql).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, name_label]
+    columns:
+      - name: deputy_key
+        description: Deputy of the term; NULL when match_method is ambiguous or unresolved.
+      - name: match_method
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [alias, exact, tokens, surname_only, fuzzy, ambiguous, unresolved]
+
+  - name: int_sejm__statement_utterances_enriched
+    description: >
+      Speaker turns of plenary statements with the statement's context (sitting day, agenda)
+      and the speaker resolved to a deputy, one row per turn. The statement speaker's own
+      turns go by the API's member_id, other turns of deputies and the presidium by name;
+      the bare "Marszałek" is the Marshal of the day.
+    columns:
+      - name: utterance_key
+        data_tests: [unique, not_null]
+      - name: statement_key
+        data_tests: [not_null]
+      - name: sitting_day_key
+        data_tests: [not_null]
+      - name: is_proceedings_record
+        description: Turn of statement 0, the record of the presiding officers.
+        data_tests: [not_null]
+      - name: speaker_name
+        description: >
+          From the label; the Marshal of the day for the bare "Marszałek"; the API's name for
+          the statement speaker's own turns when the label has none (government).
+      - name: deputy_key
+        description: >
+          Deputy (stg_sejm__deputies): own turns of the statement speaker by member_id (also
+          members of the government who are deputies), other turns of deputies and Sejm
+          presidium members by name; NULL otherwise.
+      - name: deputy_match_method
+        description: member_id, or how the name was resolved (int_sejm__statement_speaker_deputies).
+      - name: utterance_tokens_count
+        description: >
+          Words of utterance_text, transcriber's notes included (runs of letters and digits,
+          macros/count_tokens.sql) - the counterpart of char_count.
+        data_tests: [not_null]
+      - name: speech_tokens_count
+        description: >
+          Words of speech_text, the speaker's own words - the counterpart of
+          speech_char_count.
+        data_tests: [not_null]
+      - name: verbal_interjections_count
+        data_tests: [not_null]
+      - name: reactions_count
+        data_tests: [not_null]
+      - name: procedural_notes_count
+        data_tests: [not_null]
+
+  - name: int_sejm__statement_interjections_enriched
+    description: >
+      Transcriber's notes of plenary statements - heckling, reactions of the room,
+      procedural notes - with the interjecting deputy resolved and the speaker of the turn
+      they hit, one row per note. The fact table of who interrupts whom and how the room
+      reacts.
+    columns:
+      - name: interjection_key
+        data_tests: [unique, not_null]
+      - name: utterance_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_sejm__statement_utterances_enriched')
+                field: utterance_key
+      - name: event_types
+        description: List of tags (see stg_sejm__statement_interjections.event_types).
+      - name: interjector_type
+        description: Verbal notes only - deputy, sejm_presidium, government, audience or other.
+      - name: interjector_deputy_key
+        description: Interjecting deputy or presidium member, resolved by name; NULL otherwise.
+      - name: interrupted_deputy_key
+        description: Deputy of the turn the note is in - heckled, or reacted to.
+      - name: interrupted_is_statement_speaker
+        description: The note is in the statement speaker's own turn, not a woven-in one.
+        data_tests: [not_null]
+      - name: relative_position
+        description: Position of the note within the turn text, 0 (start) to 1 (end).
+
+  - name: int_sejm__statements
+    description: >
+      Plenary statements with the speaker, interruptions by the presiding officer and others,
+      heckling and the room's reactions, one row per statement - the old
+      n_prowadzacy_break and reaction counts of the drafts. Interjection counts are those in
+      the statement speaker's own turns. Statement 0 (is_proceedings_record) has no
+      speaker: filter it out for deputies' speeches.
+    columns:
+      - name: statement_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__statements')
+                field: statement_key
+      - name: is_proceedings_record
+        data_tests: [not_null]
+      - name: speaker_deputy_key
+        description: The speaker as a deputy, by member_id; NULL for non-deputies and statement 0.
+      - name: duration_seconds
+        description: From started_at to ended_at, as given by the API.
+      - name: speaker_turns_count
+        description: Turns of the statement speaker - 1 plus one per resumption after an interruption.
+        data_tests: [not_null]
+      - name: presiding_interruptions_count
+        description: Woven-in turns of the Sejm presidium (the presiding officer cutting in).
+        data_tests: [not_null]
+      - name: other_interruptions_count
+        description: Woven-in turns of anyone else (e.g. a minister answering back).
+        data_tests: [not_null]
+      - name: presiding_deputy_key
+        description: >
+          The presiding officer who gave the floor - their turn in statement 0 precedes the
+          statement's link there (stg_sejm__statement_utterances.linked_statement_numbers);
+          without a link, the presidium member with the most woven-in turns. NULL for
+          statement 0 and unspoken texts.
+      - name: speech_char_count
+        description: Characters of the speaker's own words (speech_text of their turns).
+        data_tests: [not_null]
+      - name: speech_tokens_count
+        description: Words of the speaker's own words (speech_text of their turns).
+        data_tests: [not_null]
+      - name: verbal_interjections_count
+        data_tests: [not_null]
+      - name: deputy_interjections_count
+        description: Verbal interjections by a named deputy.
+        data_tests: [not_null]
+      - name: audience_interjections_count
+        description: Verbal interjections of the room, the gallery or a group ("Głos z sali").
+        data_tests: [not_null]
+      - name: interjecting_deputies_count
+        description: Distinct deputies who interjected.
+        data_tests: [not_null]
+      - name: applause_count
+        data_tests: [not_null]
+      - name: bell_count
+        description: The Marshal's bell - mostly the speaking time is up.
+        data_tests: [not_null]
+      - name: commotion_count
+        description: Notes of noise or commotion in the chamber.
+        data_tests: [not_null]
+      - name: laughter_count
+        data_tests: [not_null]
+      - name: microphone_off_count
+        description: The presiding officer switched the speaker's microphone off.
+        data_tests: [not_null]
+
+  - name: int_sejm__deputy_club_periods
+    description: >
+      Club membership periods of deputies, half-open [valid_from, valid_to): in the club on
+      day D when valid_from <= D < valid_to; open periods run to 9999-12-31. From the API's
+      memberships (leave_date is the last day in the club, so valid_to = leave_date + 1),
+      the gaps filled from the clubs of the deputy's votes - clubs dissolved during the term
+      (Kukiz15) and terms with no membership load. Renamed clubs keep their present id, see
+      the model header.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [deputy_key, club_id, valid_from]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "valid_from < valid_to"
+    columns:
+      - name: deputy_key
+        data_tests: [not_null]
+      - name: club_id
+        data_tests: [not_null]
+      - name: club_name
+        description: Full name of the club - stg_sejm__clubs, else seeds/club_names.csv.
+      - name: valid_from
+        description: Join date, the first day in the club.
+        data_tests: [not_null]
+      - name: valid_to
+        description: The first day out of the club (leave_date + 1 for api periods); 9999-12-31 while in it.
+        data_tests: [not_null]
+      - name: period_source
+        description: api (clubs/{club}/members) or votes (filled from the clubs of the deputy's votes).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [api, votes]

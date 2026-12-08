@@ -33,3 +33,6 @@ sources:
       - name: inquiry_duplicates
       - name: committee_sitting_transcripts
       - name: committee_utterances
+      - name: statement_transcripts
+      - name: statement_utterances
+      - name: statement_interjections

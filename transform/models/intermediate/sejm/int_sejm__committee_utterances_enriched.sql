@@ -17,9 +17,7 @@ WITH utterances AS (
         government_function,
         utterance_text,
         char_count,
-        -- words: runs of letters and digits, Polish letters included (\p{L})
-        coalesce(len(regexp_extract_all(utterance_text, '[\p{L}\p{N}]+')), 0)
-            AS utterance_tokens_count
+        {{ count_tokens('utterance_text') }} AS utterance_tokens_count
     FROM {{ ref('stg_sejm__committee_utterances') }}
 ),
 

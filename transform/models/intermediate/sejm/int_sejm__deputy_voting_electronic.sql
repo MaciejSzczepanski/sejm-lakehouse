@@ -54,6 +54,7 @@ mp_votes AS (
 mp_votes_w_key AS (
     SELECT
         {{ dbt_utils.generate_surrogate_key(['term', 'mp_id']) }} AS deputy_key,
+        mp_id::BIGINT AS deputy_id,
         voting_key,
         sitting_day_key,
         loaded_at,
@@ -69,6 +70,7 @@ SELECT
     ]) }} AS deputy_voting_key,
     voting_key,
     deputy_key,
+    deputy_id,
     vote,
     club,
     sitting_day_key,

@@ -41,14 +41,23 @@ def _dump_nested_value(v: object) -> str | None:
     return json.dumps(v, default=str)
 
 
-def _jsonify_nested_columns(df: pl.DataFrame) -> pl.DataFrame:
-    """Every pl.List/pl.Struct column -> JSON text, so it lands in a JSON column."""
+def _is_nested_type(data_type: str) -> bool:
+    """A DuckDB column type that holds a list or a struct natively: BIGINT[], VARCHAR[3],
+    STRUCT(...), MAP(...)."""
+    return data_type.endswith("]") or data_type.startswith(("STRUCT", "MAP", "UNION"))
+
+
+def _jsonify_nested_columns(
+    df: pl.DataFrame, native: frozenset[str] = frozenset()
+) -> pl.DataFrame:
+    """Every pl.List/pl.Struct column -> JSON text, so it lands in a JSON column; except the
+    `native` ones, whose table column is a list or struct type and takes them as they are."""
     exprs = [
         pl.col(name)
         .map_elements(_dump_nested_value, return_dtype=pl.Utf8)
         .alias(name)
         for name, dtype in df.schema.items()
-        if isinstance(dtype, (pl.List, pl.Struct))
+        if isinstance(dtype, (pl.List, pl.Struct)) and name not in native
     ]
     return df.with_columns(exprs) if exprs else df
 
@@ -76,7 +85,8 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
     (raw/deputies -> raw.deputies, derived/inquiry_duplicates -> derived.inquiry_duplicates);
     metadata={"table": ...} overrides the table name. The table must already exist (created
     by a migration in sejm/lake/migrations); INSERT ... BY NAME fails on a column the table
-    doesn't have instead of dropping it.
+    doesn't have instead of dropping it. pl.List/pl.Struct columns are written as JSON text
+    into a JSON column, as they are into a list or struct column (BIGINT[], STRUCT(...)).
 
     metadata={"write_mode": ...} picks how rows are written; every mode runs in one
     transaction, so a failed load leaves the table as it was:
@@ -112,18 +122,6 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
             raise ValueError(
                 f"write_mode must be in {allowed_modes}, got {write_mode!r}"
             )
-        df = (
-            _jsonify_nested_columns(obj)
-            .rename(renames)
-            .with_columns(_loaded_at=pendulum.now(tz="Europe/Warsaw"))
-        )
-        if context.has_partition_key and partition_expr is None:
-            partition_expr = "_dagster_partition_key"
-            df = df.with_columns(
-                pl.lit(context.partition_key).alias(partition_expr)
-            )
-        context.log.info(f"{df.height} rows, schema {df.schema}")
-
         target = _ident(schema, table)
         insert = f"INSERT INTO {target} BY NAME SELECT * FROM _df"
 
@@ -132,16 +130,31 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
             # "Table ... does not exist" from the DELETE/INSERT below.
             # fetchall, not fetchone: since DuckDB 2.0 a result that was not read to the
             # end blocks register() below ("connection has an unfinished result").
-            exists = con.execute(
-                "SELECT count(*) FROM duckdb_tables() WHERE database_name = "
-                "current_database() AND schema_name = $s AND table_name = $t",
-                {"s": schema, "t": table},
-            ).fetchall()
-            if not exists or not exists[0][0]:
+            column_types = dict(
+                con.execute(
+                    "SELECT column_name, data_type FROM duckdb_columns() WHERE "
+                    "database_name = current_database() AND schema_name = $s "
+                    "AND table_name = $t",
+                    {"s": schema, "t": table},
+                ).fetchall()
+            )
+            if not column_types:
                 raise dg.Failure(
                     f"table {schema}.{table} does not exist - add it in a migration "
                     "(src/sejm/lake/migrations) and run `make db-upgrade`"
                 )
+            native = frozenset(
+                name for name, dtype in column_types.items() if _is_nested_type(dtype)
+            )
+            df = _jsonify_nested_columns(obj.rename(renames), native).with_columns(
+                _loaded_at=pendulum.now(tz="Europe/Warsaw")
+            )
+            if context.has_partition_key and partition_expr is None:
+                partition_expr = "_dagster_partition_key"
+                df = df.with_columns(
+                    pl.lit(context.partition_key).alias(partition_expr)
+                )
+            context.log.info(f"{df.height} rows, schema {df.schema}")
             con.register("_df", df)
             con.execute("BEGIN")
             try:

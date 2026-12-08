@@ -88,22 +88,15 @@ deputies AS (
     FROM {{ ref('stg_sejm__deputies') }}
 ),
 
-clubs AS (
-    SELECT
-        term,
-        club_id,
-        club_name
-    FROM {{ ref('stg_sejm__clubs') }}
-),
-
--- membership periods of clubs (stg rows are per function held), half-open [join, leave)
+-- club membership periods, half-open [valid_from, valid_to)
 club_periods AS (
-    SELECT DISTINCT
+    SELECT
         deputy_key,
         club_id,
-        join_date AS valid_from,
-        coalesce(leave_date, DATE '9999-12-31') AS valid_to
-    FROM {{ ref('stg_sejm__clubs_members') }}
+        club_name,
+        valid_from,
+        valid_to
+    FROM {{ ref('int_sejm__deputy_club_periods') }}
 ),
 
 dates AS (
@@ -111,25 +104,25 @@ dates AS (
         date,
         year,
         month,
-        day_of_week
+        day,
+        day_of_week,
+        day_name
     FROM {{ ref('int__dates') }}
 )
 
 -- columns grouped by subject (computed ones stay in their group, hence the noqa), from the
 -- grain through the dimensions to the measures
 SELECT  -- noqa: ST06
-    -- grain: (meeting, committee, deputy)
+    -- grain: (meeting, committee, deputy) - the committee's sitting and the deputy
     a.meeting_committee_deputy_key,
-    a.transcript_key,
-    a.committee_code,
-    a.deputy_key,
     a.term,
+    a.committee_code,
+    mc.committee_sitting_number,
+    dp.deputy_id,
 
     -- meeting: when, how long, which committees
     a.meeting_date,
-    d.year AS meeting_year,
-    d.month AS meeting_month,
-    d.day_of_week AS meeting_day_of_week,
+    {{ date_columns('d', 'meeting') }},
     m.started_at,
     m.ended_at,
     m.is_joint,
@@ -141,10 +134,8 @@ SELECT  -- noqa: ST06
     c.committee_type,
     c.is_subcommittee,
     c.parent_committee_code,
-    mc.committee_sitting_number,
 
     -- deputy: identity
-    dp.deputy_id,
     dp.deputy_name,
     dp.deputy_name_sortable,
     dp.first_name,
@@ -153,7 +144,7 @@ SELECT  -- noqa: ST06
 
     -- deputy: on the meeting date
     cp.club_id AS club_id_at_meeting,
-    cl.club_name AS club_name_at_meeting,
+    cp.club_name AS club_name_at_meeting,
     extract(YEAR FROM age(a.meeting_date, dp.birth_date)) AS age_at_meeting,
 
     -- deputy: as they stand now (latest snapshot)
@@ -202,8 +193,4 @@ LEFT JOIN club_periods AS cp
         a.deputy_key = cp.deputy_key
         AND a.meeting_date >= cp.valid_from
         AND a.meeting_date < cp.valid_to
-LEFT JOIN clubs AS cl
-    ON
-        a.term = cl.term
-        AND cp.club_id = cl.club_id
 LEFT JOIN dates AS d ON a.meeting_date = d.date

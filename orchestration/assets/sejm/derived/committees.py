@@ -17,7 +17,7 @@ WHERE term = $term AND http_status = 200
         return con.sql(query, params={"term": term}).pl()
 
 
-def _counts(df: pl.DataFrame, column: str) -> dict[str, int]:
+def counts_metadata(df: pl.DataFrame, column: str) -> dict[str, int]:
     return {
         str(value): count
         for value, count in df[column].value_counts(sort=True).iter_rows()
@@ -79,8 +79,8 @@ def committee_transcripts(
     )
     context.add_output_metadata(
         {
-            "speaker_type": _counts(utterances, "speaker_type"),
-            "government_function": _counts(
+            "speaker_type": counts_metadata(utterances, "speaker_type"),
+            "government_function": counts_metadata(
                 utterances.filter(pl.col("government_function").is_not_null()),
                 "government_function",
             ),

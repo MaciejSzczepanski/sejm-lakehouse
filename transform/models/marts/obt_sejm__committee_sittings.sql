@@ -7,12 +7,11 @@
 --                                            date - sum them freely across committees
 --   whole meeting (utterances_*, chars,      the same on every committee row of a joint
 --   tokens, duration)                        meeting: sum across committees only with
---                                            count(DISTINCT transcript_key) / dedup in mind,
+--                                            is_meeting_row (one row per meeting) in mind,
 --                                            or filter NOT is_joint
 WITH meeting_committees AS (
     SELECT
         meeting_committee_key,
-        committee_sitting_key,
         transcript_key,
         term,
         committee_code,
@@ -96,29 +95,30 @@ dates AS (
         date,
         year,
         month,
-        day_of_week
+        day,
+        day_of_week,
+        day_name
     FROM {{ ref('int__dates') }}
 )
 
 SELECT  -- noqa: ST06
     -- grain: (meeting, committee) = one committee sitting
     mc.meeting_committee_key,
-    mc.committee_sitting_key,
-    mc.transcript_key,
-    mc.committee_code,
     mc.term,
+    mc.committee_code,
+    mc.committee_sitting_number,
 
     -- meeting: when, how long, which committees
     m.meeting_date,
-    d.year AS meeting_year,
-    d.month AS meeting_month,
-    d.day_of_week AS meeting_day_of_week,
+    {{ date_columns('d', 'meeting') }},
     m.started_at,
     m.ended_at,
     m.meeting_duration,
     m.is_joint,
     mc.meeting_committees_count,
     m.meeting_committee_codes,
+    -- one row per meeting: its first committee's
+    mc.committee_code = m.meeting_committee_codes[1] AS is_meeting_row,
 
     -- committee of the row
     c.committee_name,
@@ -126,7 +126,6 @@ SELECT  -- noqa: ST06
     c.is_subcommittee,
     c.parent_committee_code,
     c.committee_appointment_date,
-    mc.committee_sitting_number,
 
     -- the committee's own deputies
     coalesce(cd.members_count, 0) AS members_count,

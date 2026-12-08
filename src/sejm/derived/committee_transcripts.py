@@ -215,7 +215,7 @@ def _clean(value: str | None) -> str | None:
     return value or None
 
 
-def _political_function(label: str) -> str | None:
+def political_function(label: str) -> str | None:
     for pattern, function in _POLITICAL_FUNCTIONS:
         if pattern.match(label):
             return function
@@ -240,7 +240,7 @@ def parse_speaker_label(label: str) -> SpeakerInfo:
     the trailing colon)."""
     outside = "spoza składu" in label
 
-    if function := _political_function(label):
+    if function := political_function(label):
         return SpeakerInfo(
             label,
             "government",

@@ -3,9 +3,9 @@ version: 2
 seeds:
   - name: deputy_name_aliases
     description: >
-      Deputy names as they appear in committee records that the matching rules of
-      int_sejm__committee_speaker_deputies can't resolve (wrong first name, changed or
-      shortened surname), mapped by hand to the deputy. Checked before the rules.
+      Deputy names as they appear in committee records and plenary statements that the
+      matching rules (macros/resolve_deputy_names.sql) can't resolve (wrong first name,
+      changed or shortened surname), mapped by hand to the deputy. Checked before the rules.
     config:
       column_types:
         term: bigint
@@ -15,3 +15,18 @@ seeds:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, name_label]
+
+  - name: club_names
+    description: >
+      Full names of clubs the API no longer serves - dissolved or renamed during the term
+      (api /clubs lists only the clubs that exist now), while the votes still carry their
+      ids. Used by int_sejm__deputy_club_periods where stg_sejm__clubs has no name.
+    config:
+      column_types:
+        term: bigint
+        club_id: varchar
+        club_name: varchar
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, club_id]
