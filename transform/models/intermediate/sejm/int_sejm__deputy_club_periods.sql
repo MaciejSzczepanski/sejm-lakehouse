@@ -3,14 +3,17 @@
 -- Open periods run to 9999-12-31. Periods of a deputy don't overlap.
 --
 -- Two sources (period_source):
---   * api - clubs/{club}/members (stg_sejm__clubs_members). Its leave_date is the last day in
---     the club: the next membership of the deputy starts the day after it (88 of the 92
---     consecutive pairs in term 10, none on the same day), so valid_to is leave_date + 1.
---     Unlike committees (int_sejm__committee_memberships), where it is the first day out.
+--   * api - clubs/{club}/members, all daily snapshots together (stg_sejm__clubs_members).
+--     Its leave_date is the last day in the club: the next membership of the deputy starts
+--     the day after it (88 of the 92 consecutive pairs in term 10, none on the same day), so
+--     valid_to is leave_date + 1. Unlike committees (int_sejm__committee_memberships), where
+--     it is the first day out. A membership that dropped out of the snapshots with no
+--     leave_date ended with its club, which the API no longer serves: valid_to is the day
+--     after the last snapshot that has it, at most the start of the deputy's next period.
 --   * votes - the club each vote of the deputy is cast in (int_sejm__deputy_voting), for the
---     days no api period covers. The API serves the members of the clubs that exist now: a
---     club dissolved during the term is missing with its members (Kukiz15 until October
---     2024), and so is every club of a term with no membership load (term 9).
+--     days no api period covers: clubs dissolved before the first snapshot that would have
+--     caught them (Kukiz15, until October 2024), and terms with no membership snapshot
+--     (term 9).
 --
 -- Votes fill a gap between two api periods of a deputy: its days with votes, split into
 -- runs of one club (islands), the first island reaching back to the end of the previous
@@ -20,14 +23,40 @@
 -- Renamed clubs keep the id the API gives them now for the whole period (Polska2050 for
 -- Polska2050-TD, Demokracja for Republikanie, PSL-TD for PSL, Lewica for Nowa_Lewica); the
 -- votes have the name of the day, but one club stays one id over time.
-WITH api AS (
-    SELECT DISTINCT
+
+-- a membership is (deputy, club, join date); the rows are per function held in it
+WITH memberships AS (
+    SELECT
+        deputy_key,
+        term,
+        club_id,
+        join_date,
+        arg_max(leave_date, last_seen_date) AS leave_date,
+        max(last_seen_date) AS last_seen_date,
+        bool_or(is_current) AS is_current
+    FROM {{ ref('stg_sejm__clubs_members') }}
+    GROUP BY deputy_key, term, club_id, join_date
+),
+
+api AS (
+    SELECT
         deputy_key,
         term,
         club_id,
         join_date AS valid_from,
-        coalesce(leave_date + 1, DATE '9999-12-31') AS valid_to
-    FROM {{ ref('stg_sejm__clubs_members') }}
+        least(
+            coalesce(
+                leave_date + 1,
+                CASE WHEN NOT is_current THEN last_seen_date + 1 END,
+                DATE '9999-12-31'
+            ),
+            -- the end of a dropped membership is not known to the day
+            coalesce(
+                lead(join_date) OVER (PARTITION BY deputy_key ORDER BY join_date),
+                DATE '9999-12-31'
+            )
+        ) AS valid_to
+    FROM memberships
 ),
 
 -- the club of each deputy's votes, one per day (the last vote's)
@@ -121,24 +150,13 @@ periods AS (
     FROM from_votes
 ),
 
--- full names: the API's for the clubs that exist now, seeds/club_names.csv for the others
+-- full names from the API; NULL for a club no snapshot caught (it has the short id only)
 club_names AS (
     SELECT
         term,
         club_id,
         club_name
     FROM {{ ref('stg_sejm__clubs') }}
-    UNION ALL
-    SELECT
-        s.term,
-        s.club_id,
-        s.club_name
-    FROM {{ ref('club_names') }} AS s
-    WHERE NOT EXISTS (
-        SELECT 1
-        FROM {{ ref('stg_sejm__clubs') }} AS c
-        WHERE s.term = c.term AND s.club_id = c.club_id
-    )
 )
 
 SELECT

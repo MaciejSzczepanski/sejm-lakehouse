@@ -117,6 +117,20 @@ Architektura:
 - `orchestration-code`: serwer gRPC serwujący kod z `orchestration/`.
 - `dagster-webserver` i `dagster-daemon`.
 
+### Dzienne snapshoty (posłowie, kluby)
+
+API nie ma historii posłów ani klubów: `MP` i `clubs` zwracają stan z dnia, a rozwiązany klub znika razem z
+członkami. `raw/deputies`, `raw/clubs` i `raw/clubs_members` mają więc partycje dzienne i pobierają tylko stan
+z dzisiaj (inny dzień kończy się błędem). Uruchamia je job `daily_snapshots` z harmonogramem
+`daily_snapshots_schedule` (codziennie o 6:07). Harmonogram trzeba włączyć w UI. Dzień bez snapshotu to luka w
+historii, której nie da się uzupełnić później. Staging składa snapshoty w jeden obraz: każdy klub i członkostwo
+z datami pierwszego i ostatniego snapshotu (`stg_sejm__clubs`, `stg_sejm__clubs_members`).
+
+Zakończone kadencje (`closed_term_partition`, czyli kadencje z `term_partition` starsze niż `CURRENT_TERM`)
+pobiera się raz, w stanie z końca kadencji: job `term_end_snapshots` (assety `raw/*_term_end`) zapisuje do tych
+samych tabel z kluczem partycji równym numerowi kadencji. Po zakończeniu kadencji, gdy podbija się `CURRENT_TERM`,
+trzeba go uruchomić dla tej kadencji.
+
 ### Migracje (schematy `raw` i `derived` w lake)
 
 Migracje to pliki SQL `src/sejm/lake/migrations/NNNN_opis.sql`, wykonywane po kolei, każdy w osobnej

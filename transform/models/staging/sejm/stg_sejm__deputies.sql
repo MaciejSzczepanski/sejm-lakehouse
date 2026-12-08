@@ -1,13 +1,18 @@
--- raw.deputies holds a full snapshot of the API's deputy list for every ingestion day (the API
--- has no history). Staging exposes the current state: the latest snapshot of each term.
+-- raw.deputies holds a full snapshot of the API's deputy list for every ingestion day of the
+-- current term (the API has no history), and one of each ended term, taken at its end
+-- (partition key = the term, snapshot day = the day it was loaded). Staging exposes the
+-- current state: the latest snapshot of each term.
 with source as (
-    select * from {{ source('raw', 'deputies') }}
+    select
+        *,
+        coalesce(try_cast(_dagster_partition_key as date), _loaded_at::date) as snapshot_date
+    from {{ source('raw', 'deputies') }}
 ),
 
 latest_snapshot as (
     select
         term,
-        max(_dagster_partition_key) as snapshot_key
+        max(snapshot_date) as snapshot_date
     from source
     group by term
 )
@@ -36,10 +41,10 @@ select
     source.education_level,
     source.profession,
     source.email,
-    source._dagster_partition_key::date as snapshot_date,
+    source.snapshot_date,
     source._loaded_at as loaded_at
 from source
 inner join latest_snapshot
     on
         source.term = latest_snapshot.term
-        and source._dagster_partition_key = latest_snapshot.snapshot_key
+        and source.snapshot_date = latest_snapshot.snapshot_date

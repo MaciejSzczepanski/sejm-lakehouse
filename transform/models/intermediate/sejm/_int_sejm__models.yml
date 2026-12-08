@@ -526,7 +526,7 @@ models:
       - name: club_id
         data_tests: [not_null]
       - name: club_name
-        description: Full name of the club - stg_sejm__clubs, else seeds/club_names.csv.
+        description: Full name of the club (stg_sejm__clubs); NULL for clubs only the votes know (Kukiz15).
       - name: valid_from
         description: Join date, the first day in the club.
         data_tests: [not_null]

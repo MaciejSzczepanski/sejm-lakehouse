@@ -10,6 +10,11 @@ from orchestration.assets.sejm.raw.inquiry import (
     interpellations_job,
     written_questions_job,
 )
+from orchestration.assets.sejm.raw.snapshots import (
+    daily_snapshots_schedule,
+    snapshots_job,
+)
+from orchestration.assets.sejm.raw.term_end import term_end_job
 from orchestration.assets.sejm.raw.votings import (
     daily_voting_check_schedule,
     voting_job,
@@ -53,12 +58,14 @@ defs = dg.Definitions(
         interpellations_job,
         written_questions_job,
         voting_job,
+        snapshots_job,
+        term_end_job,
     ],
     sensors=[
         daily_interpellations_check_sensor,
         daily_written_questions_check_sensor,
     ],
-    schedules=[daily_voting_check_schedule],
+    schedules=[daily_voting_check_schedule, daily_snapshots_schedule],
     resources={
         "lake": lake,
         "lake_io_manager": PolarsDuckLakeIOManager(lake=lake),

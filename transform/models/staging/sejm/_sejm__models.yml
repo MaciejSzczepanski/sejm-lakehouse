@@ -7,7 +7,7 @@ version: 2
 
 models:
   - name: stg_sejm__deputies
-    description: Deputies of a term as of the latest daily snapshot, one row per term and deputy.
+    description: Deputies of a term as of its latest snapshot (daily for the current term, the end state for an ended one), one row per term and deputy.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -20,7 +20,7 @@ models:
       - name: club_id
         description: Short name of the deputy's current club (stg_sejm__clubs.club_id).
       - name: snapshot_date
-        description: Ingestion day of the snapshot the row comes from.
+        description: Day of the snapshot the row comes from - its partition day, or the load day for an ended term's end state.
 
   - name: stg_sejm__sittings
     description: Sejm sittings (posiedzenia), one row per term and sitting number.
@@ -325,7 +325,10 @@ models:
         description: Deputy or senator id (see is_senator), as given by the API.
 
   - name: stg_sejm__clubs
-    description: Parliamentary clubs and circles, one row per term and club.
+    description: >
+      Parliamentary clubs and circles, one row per term and club - every club seen in the
+      daily snapshots of the API's club list (which has only the clubs existing on the day),
+      attributes from the latest snapshot that has it.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -336,12 +339,25 @@ models:
       - name: club_id
         description: Short name used by the API as the club id (e.g. KO, PiS).
         data_tests: [not_null]
+      - name: first_seen_date
+        description: First snapshot with the club - its start, if it was formed after the snapshots began.
+        data_tests: [not_null]
+      - name: last_seen_date
+        description: Last snapshot with the club - its end, unless is_current.
+        data_tests: [not_null]
+      - name: is_current
+        description: The club is in the latest snapshot of its term.
+        data_tests: [not_null]
+      - name: snapshot_date
+        description: Snapshot the row's attributes come from (= last_seen_date).
 
   - name: stg_sejm__clubs_members
     description: >
       Club members over the whole term, including those who left, one row per term, club,
       deputy and function held in the club. A deputy who rejoined a club has rows for each
-      membership (distinct join_date).
+      membership (distinct join_date). Every row seen in the daily snapshots, from the latest
+      that has it: the API serves only the members of clubs existing on the day, so the
+      members of a dissolved club stay here with is_current false.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -376,6 +392,17 @@ models:
         description: Function category, e.g. member, chairman, vice_chairman; NULL for some.
       - name: function_dismissal_date
         description: Day the function ended, NULL while still held.
+      - name: first_seen_date
+        description: First snapshot with the row.
+        data_tests: [not_null]
+      - name: last_seen_date
+        description: Last snapshot with the row.
+        data_tests: [not_null]
+      - name: is_current
+        description: >
+          The row is in the latest snapshot of its term. False with no leave_date - the
+          membership ended with its club, which the API no longer serves (last_seen_date).
+        data_tests: [not_null]
 
   - name: stg_sejm__committees
     description: Committees and subcommittees, one row per term and committee code.
