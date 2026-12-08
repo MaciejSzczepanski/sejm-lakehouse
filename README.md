@@ -52,7 +52,7 @@ limitu DuckDB zrzuca joiny i agregacje do `DBT_DUCKDB_TEMP_DIRECTORY` (domyślni
 przetwarzają tylko dni posiedzeń, których jeszcze nie widziały: nowe albo załadowane ponownie od
 poprzedniego uruchomienia. Dzień rozpoznają po parze `(sitting_day_key, loaded_at)`, a jego stare wiersze
 podmieniają w całości (`delete+insert`). Szczegóły są w `macros/unprocessed_sitting_days.sql`.
-`int_sejm__club_voting` i `int_sejm__parties_voting_line` są małe i przeliczają się w całości.
+`int_sejm__club_voting` i `int_sejm__club_voting_line` są małe i przeliczają się w całości.
 
 Pełne przebudowanie jest potrzebne po zmianie logiki modelu albo po usunięciu dnia z `raw`. Przebuduj
 wtedy model razem ze wszystkim, co od niego zależy:

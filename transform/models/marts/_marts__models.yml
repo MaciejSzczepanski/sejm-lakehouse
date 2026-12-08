@@ -161,6 +161,128 @@ models:
       - name: loaded_at
         description: Incremental bookkeeping only - when the sitting day's votes were loaded.
 
+  - name: obt_sejm__club_voting_comparison
+    description: >
+      Lines of two clubs in the same voting side by side, one row per (voting, club,
+      compared club): every club in the voting against every other one, with the voting's
+      attributes. Each pair is there twice, once from either side; is_ordered_pair picks one
+      row per pair. The four kinds of line are those of int_sejm__club_voting_line
+      ('no_line' when the club split); is_same_* is true only when both clubs had a line and
+      it was the same. 'niez.' (deputies in no club) is compared like a club.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, sitting_number, voting_number, club, compared_club]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "club != compared_club"
+    columns:
+      - name: voting_club_pair_key
+        description: Surrogate PK of the row (voting, club, compared club), for the unique test.
+        data_tests: [unique, not_null]
+      - name: term
+        data_tests: [not_null]
+      - name: sitting_number
+        data_tests: [not_null]
+      - name: voting_number
+        data_tests: [not_null]
+      - name: club
+        description: Club abbreviation as reported with the votes (e.g. KO, PiS, niez.).
+        data_tests: [not_null]
+      - name: compared_club
+        description: The other club in the voting; compared_* columns describe it.
+        data_tests: [not_null]
+      - name: is_ordered_pair
+        description: club < compared_club - one of the two rows of each pair.
+        data_tests: [not_null]
+      - name: club_name
+        description: Full name from the API's club list; NULL for clubs it no longer lists.
+      - name: voting_fraction
+        description: Share of the club's votes cast for its top option, absences included.
+      - name: voting_line_majority
+        description: The option over half of the club's votes (absences included), else 'no_line'.
+        data_tests: [not_null]
+      - name: voting_line_majority_wo_absent
+        description: As voting_line_majority, absences left out.
+        data_tests: [not_null]
+      - name: voting_line_most_votes
+        description: The club's most frequent option (absences included); 'no_line' on a tie.
+        data_tests: [not_null]
+      - name: voting_line_most_votes_wo_absent
+        description: As voting_line_most_votes, absences left out.
+        data_tests: [not_null]
+      - name: has_both_majority_lines
+        description: >
+          Both clubs had a majority line - the denominator of agreement. has_both_* of the
+          other kinds of line likewise.
+        data_tests: [not_null]
+      - name: is_same_majority_line
+        description: >
+          Both clubs had the same majority line. is_same_* of the other kinds of line
+          likewise.
+        data_tests: [not_null]
+
+  - name: agg_sejm__club_pair_votings
+    description: >
+      Agreement of two clubs in the votings of a sitting, one row per (sitting, club,
+      compared club) - obt_sejm__club_voting_comparison summed up. Each pair is there twice,
+      once from either side (is_ordered_pair picks one). For each kind of line: the votings
+      where both clubs had one (both_*_count), where it was the same (same_*_count) and the
+      share of the two. Counts sum further to a month or the term; shares must be recomputed
+      from the summed counts.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, sitting_number, club, compared_club]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: >
+              same_majority_line_count <= both_majority_lines_count
+              AND both_majority_lines_count <= votings_count
+              AND same_most_votes_line_wo_absent_count <= both_most_votes_lines_wo_absent_count
+              AND both_most_votes_lines_wo_absent_count <= votings_count
+    columns:
+      - name: sitting_club_pair_key
+        description: Surrogate PK of the row (sitting, club, compared club), for the unique test.
+        data_tests: [unique, not_null]
+      - name: term
+        data_tests: [not_null]
+      - name: sitting_number
+        data_tests: [not_null]
+      - name: club
+        description: Club abbreviation as reported with the votes (e.g. KO, PiS, niez.).
+        data_tests: [not_null]
+      - name: compared_club
+        description: The other club.
+        data_tests: [not_null]
+      - name: is_ordered_pair
+        description: club < compared_club - one of the two rows of each pair.
+        data_tests: [not_null]
+      - name: sitting_title
+        description: Title of the sitting (stg_sejm__sittings).
+      - name: first_voting_date
+        description: First day of the sitting with votings of both clubs; sitting_* date columns describe it.
+        data_tests: [not_null]
+      - name: last_voting_date
+        description: Last such day.
+        data_tests: [not_null]
+      - name: voting_days_count
+        description: Days of the sitting with votings of both clubs.
+        data_tests: [not_null]
+      - name: votings_count
+        description: Votings of the sitting in which both clubs voted.
+        data_tests: [not_null]
+      - name: both_majority_lines_count
+        description: Votings where both clubs had a majority line; both_*_count of the other kinds likewise.
+        data_tests: [not_null]
+      - name: same_majority_line_count
+        description: Votings where it was the same line; same_*_count of the other kinds likewise.
+        data_tests: [not_null]
+      - name: same_majority_line_share
+        description: >
+          same_majority_line_count / both_majority_lines_count; NULL when both never had a
+          line. same_*_share of the other kinds likewise.
+
   - name: obt_sejm__statements
     description: >
       Plenary statements, one row per statement: the sitting day, the agenda item, the
