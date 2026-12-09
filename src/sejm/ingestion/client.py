@@ -48,7 +48,7 @@ def curl_proxies_from_env() -> ProxySpec | None:
 class SejmApiRejected(Exception):
     def __init__(self, url: str):
         self.url = url
-        super().__init__(f"SejmApiWrongCall on {url}")
+        super().__init__(f"Sejm API WAF rejected request: {url}")
 
 
 class SejmApiNotFound(httpx.HTTPStatusError):
@@ -130,8 +130,10 @@ class SejmApiClient:
                 url=url, response=response, request=response.request
             )
         response.raise_for_status()
-        if "request reject" in response.text:
-            raise SejmApiRejected(url)
+        # The WAF answers 200 text/html "<title>Request Rejected</title>..." - match
+        # case-insensitively, and report the full URL (query params included).
+        if "request rejected" in response.text.lower():
+            raise SejmApiRejected(str(response.url))
         return response
 
     @retry(
