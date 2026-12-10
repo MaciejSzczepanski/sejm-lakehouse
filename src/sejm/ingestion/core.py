@@ -5,7 +5,6 @@ import polars as pl
 
 from sejm.ingestion.client import SejmApiClient
 from sejm.ingestion.config import CURRENT_TERM, WARSAW_TZ
-from utils.hashing import to_sha256
 from utils.polars_schema import from_json
 
 logger = logging.getLogger(__name__)
@@ -13,7 +12,6 @@ logger.setLevel(logging.INFO)
 
 deputies_schema = pl.Schema(
     [
-        ("deputy_key", pl.String),
         ("accusativeName", pl.String),
         ("active", pl.Boolean),
         ("birthDate", pl.String),
@@ -67,9 +65,6 @@ def fetch_deputies(
         )
     # implement notification on change
     return from_json(records, deputies_schema).with_columns(
-        deputy_key=pl.concat_str(
-            pl.col("id"), pl.lit(datetime.now(tz=WARSAW_TZ).date())
-        ).map_elements(function=to_sha256, return_dtype=pl.String),
         term=pl.lit(term, dtype=pl.Int64),
     )
 
@@ -89,7 +84,7 @@ def extract_sitting_days(sittings: pl.DataFrame, term: int) -> pl.DataFrame:
     e.g. 10_1_2023-11-21 (matches the key format statements.py/voting.py expect).
     """
     days = (
-        sittings.select("dates", "number", "current")
+        sittings.select("dates", "number", "current", "term")
         .filter(pl.col("number") != 0)  # future sittings has number 0
         .explode("dates")
         .with_columns(pl.col("dates").str.to_date())

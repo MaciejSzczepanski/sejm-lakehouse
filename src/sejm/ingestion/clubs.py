@@ -3,7 +3,6 @@ from polars import Int32, Int64, List, String, Struct
 
 from sejm.ingestion.client import SejmApiClient
 from sejm.ingestion.config import CURRENT_TERM
-from utils.hashing import to_sha256
 from utils.polars_schema import from_json
 
 schema_club = pl.Schema(
@@ -87,11 +86,6 @@ def fetch_clubs(
         # .unnest("members")
         # .rename({"id": "deputy_id"})
         .with_columns(term=pl.lit(term))
-        .with_columns(
-            club_key=pl.concat_str(
-                "name_short", "term", separator="|"
-            ).map_elements(to_sha256, return_dtype=pl.String)
-        )
     )
     return clubs_df
 

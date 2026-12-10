@@ -31,7 +31,7 @@ latest_snapshot as (
 )
 
 select
-    source.club_key,
+    {{ dbt_utils.generate_surrogate_key(['source.term', 'source.name_short']) }} as club_key,
     source.term,
     source.name_short as club_id,
     source.name as club_name,

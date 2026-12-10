@@ -15,3 +15,20 @@ seeds:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, name_label]
+
+  - name: terms
+    description: >
+      Terms of the Sejm (kadencje), from https://api.sejm.gov.pl/sejm/term{term}. Kept by
+      hand - add a row when a new term starts and fill end_date when it ends.
+    config:
+      column_types:
+        term: bigint
+        start_date: date
+        end_date: date
+    columns:
+      - name: term
+        data_tests: [unique, not_null]
+      - name: start_date
+        data_tests: [not_null]
+      - name: end_date
+        description: Last day of the term; empty for the current one.

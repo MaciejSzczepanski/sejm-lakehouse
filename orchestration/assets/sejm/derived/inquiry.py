@@ -11,10 +11,10 @@ from sejm.derived.inquiry_duplicates import (
     find_inquiry_duplicates,
 )
 
-# kind -> (raw table, its key column)
-_RAW_SOURCES: dict[InquiryDocKind, tuple[str, str]] = {
-    "interpellation": ("interpellations", "interpellation_key"),
-    "written_question": ("written_questions", "written_question_key"),
+# kind -> raw table
+_RAW_SOURCES: dict[InquiryDocKind, str] = {
+    "interpellation": "interpellations",
+    "written_question": "written_questions",
 }
 
 
@@ -30,17 +30,15 @@ def _load_raw(
 ) -> pl.DataFrame:
     """Only the columns the comparison needs. Going through the IO manager's load_input would
     `select *`, pulling the replies/links/recipient_details JSON for every row as well."""
-    table, key_column = _RAW_SOURCES[kind]
     query = f"""
 SELECT
-    {key_column} AS inquiry_key,
     num,
     term,
     title,
     receipt_date,
     from_json("from", '["VARCHAR"]') AS "from",
     text_raw
-FROM raw.{table}
+FROM raw.{_RAW_SOURCES[kind]}
 WHERE term = $term
 """
     with lake.connect() as con:

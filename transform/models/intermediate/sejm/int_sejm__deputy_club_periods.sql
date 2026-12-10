@@ -1,6 +1,7 @@
 -- Club membership periods of deputies, one row per (deputy, club, start), as half-open ranges
 -- [valid_from, valid_to): a deputy is in the club on day D when valid_from <= D < valid_to.
--- Open periods run to 9999-12-31. Periods of a deputy don't overlap.
+-- Periods end with the term at the latest (the day after its end date, seed terms); open
+-- periods of the current term run to 9999-12-31. Periods of a deputy don't overlap.
 --
 -- Two sources (period_source):
 --   * api - clubs/{club}/members, all daily snapshots together (stg_sejm__clubs_members).
@@ -150,6 +151,14 @@ periods AS (
     FROM from_votes
 ),
 
+-- the API leaves the memberships open at the end of a term
+terms AS (
+    SELECT
+        term,
+        coalesce(end_date + 1, DATE '9999-12-31') AS term_valid_to
+    FROM {{ ref('terms') }}
+),
+
 -- full names from the API; NULL for a club no snapshot caught (it has the short id only)
 club_names AS (
     SELECT
@@ -165,9 +174,10 @@ SELECT
     p.club_id,
     n.club_name,
     p.valid_from,
-    p.valid_to,
+    least(p.valid_to, t.term_valid_to) AS valid_to,
     p.period_source
 FROM periods AS p
+INNER JOIN terms AS t ON p.term = t.term
 LEFT JOIN club_names AS n
     ON
         p.term = n.term

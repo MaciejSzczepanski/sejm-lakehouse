@@ -19,6 +19,8 @@ unrelated questions into one cluster. So:
 
 Grain of the output is (inquiry, author): a co-authored inquiry is evaluated separately for
 every co-author, because whether it is a copy depends on what that deputy filed that day.
+Its keys (inquiry_author_key, inquiry_key, deputy_key) are generated in dbt staging, from
+kind, term, num and deputy_id.
 """
 
 import difflib
@@ -29,8 +31,6 @@ import numpy as np
 import polars as pl
 from bs4 import BeautifulSoup
 from sklearn.feature_extraction.text import TfidfVectorizer
-
-from utils.hashing import to_sha256
 
 InquiryDocKind = Literal["interpellation", "written_question"]
 
@@ -56,8 +56,6 @@ _WHITESPACE = re.compile(r"\s+")
 _WORD = re.compile(r"\w+")
 
 OUTPUT_COLUMNS = [
-    "inquiry_author_key",
-    "inquiry_key",
     "kind",
     "term",
     "num",
@@ -90,8 +88,8 @@ def parse_inquiry_html(html: str | None) -> str | None:
 def prepare_documents(raw: pl.DataFrame, kind: InquiryDocKind) -> pl.DataFrame:
     """One row per inquiry: parsed text and the `doc` string that gets compared.
 
-    Expects columns inquiry_key, num, term, title, receipt_date, from (list of deputy ids as
-    strings) and text_raw (body HTML, NULL when the API has no body yet).
+    Expects columns num, term, title, receipt_date, from (list of deputy ids as strings) and
+    text_raw (body HTML, NULL when the API has no body yet).
     """
     return (
         raw.with_columns(
@@ -239,10 +237,7 @@ def flag_duplicates(
             pl.col("original_num").fill_null(pl.col("num")),
         )
         .with_columns(
-            (pl.col("num") != pl.col("original_num")).alias("is_duplicate"),
-            pl.concat_str(["kind", "term", "num", "deputy_id"], separator="|")
-            .map_elements(to_sha256, return_dtype=pl.String)
-            .alias("inquiry_author_key"),
+            (pl.col("num") != pl.col("original_num")).alias("is_duplicate")
         )
         .select(OUTPUT_COLUMNS)
     )

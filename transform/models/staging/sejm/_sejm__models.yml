@@ -522,7 +522,16 @@ models:
       - name: inquiry_author_key
         data_tests: [unique, not_null]
       - name: inquiry_key
+        description: Key of the inquiry (kind, term, number); several rows for co-authored ones.
         data_tests: [not_null]
+      - name: deputy_key
+        description: The author; same as stg_sejm__deputies.deputy_key.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__deputies')
+                field: deputy_key
       - name: kind
         data_tests:
           - not_null
