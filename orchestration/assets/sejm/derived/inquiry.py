@@ -7,9 +7,9 @@ from sejm.derived.inquiry_duplicates import (
     DEFAULT_MAX_EDIT_WORDS,
     DEFAULT_SIMILARITY_THRESHOLD,
     GROUP_KEYS,
-    InquiryDocKind,
     find_inquiry_duplicates,
 )
+from sejm.derived.inquiry_texts import InquiryDocKind, build_texts
 
 # kind -> raw table
 _RAW_SOURCES: dict[InquiryDocKind, str] = {
@@ -25,24 +25,42 @@ class InquiryDuplicatesConfig(dg.Config):
     max_edit_words: int = DEFAULT_MAX_EDIT_WORDS
 
 
-def _load_raw(
+_RAW_DEPS = [dg.AssetKey(["raw", table]) for table in _RAW_SOURCES.values()]
+
+
+def _load_bodies(
     lake: DuckLakeResource, kind: InquiryDocKind, term: int
 ) -> pl.DataFrame:
-    """Only the columns the comparison needs. Going through the IO manager's load_input would
+    """Body HTML of one kind and term. Going through the IO manager's load_input would
     `select *`, pulling the replies/links/recipient_details JSON for every row as well."""
     query = f"""
-SELECT
-    num,
-    term,
-    title,
-    receipt_date,
-    from_json("from", '["VARCHAR"]') AS "from",
-    text_raw
+SELECT term, num, text_raw
 FROM raw.{_RAW_SOURCES[kind]}
-WHERE term = $term
+WHERE term = $term AND text_raw IS NOT NULL
 """
     with lake.connect() as con:
         return con.sql(query, params={"term": term}).pl()
+
+
+def _load_documents(
+    lake: DuckLakeResource, kind: InquiryDocKind, term: int
+) -> pl.DataFrame:
+    """Only the columns the comparison needs: the listing's, with the parsed text."""
+    query = f"""
+SELECT
+    r.num,
+    r.term,
+    r.title,
+    r.receipt_date,
+    from_json(r."from", '["VARCHAR"]') AS "from",
+    t.text
+FROM raw.{_RAW_SOURCES[kind]} AS r
+LEFT JOIN derived.inquiry_texts AS t
+    ON t.kind = $kind AND r.term = t.term AND r.num = t.num
+WHERE r.term = $term
+"""
+    with lake.connect() as con:
+        return con.sql(query, params={"term": term, "kind": kind}).pl()
 
 
 @dg.asset(
@@ -51,10 +69,39 @@ WHERE term = $term
     group_name="sejm",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
-    deps=[
-        dg.AssetKey(["raw", "interpellations"]),
-        dg.AssetKey(["raw", "written_questions"]),
-    ],
+    deps=_RAW_DEPS,
+)
+def inquiry_texts(
+    context: dg.AssetExecutionContext, lake: DuckLakeResource
+) -> pl.DataFrame | None:
+    """Plain text of interpellations and written questions, one row per inquiry with a body:
+    the body HTML without its header, a paragraph per line. The whole term is reparsed on
+    every run; the IO manager replaces the partition."""
+    term = int(context.partition_key)
+    texts: list[pl.DataFrame] = []
+    for kind in _RAW_SOURCES:
+        parsed = build_texts(_load_bodies(lake, kind, term), kind)
+        context.log.info(f"{kind}: {parsed.height} texts for term {term}")
+        texts.append(parsed)
+    result = pl.concat(texts)
+    if result.is_empty():
+        return None
+    context.add_output_metadata(
+        {
+            "texts": {kind: int((result["kind"] == kind).sum()) for kind in _RAW_SOURCES},
+            "median_char_count": int(result["char_count"].median()),
+        }
+    )
+    return result
+
+
+@dg.asset(
+    kinds={"python", "polars"},
+    key_prefix="derived",
+    group_name="sejm",
+    partitions_def=term_partition,
+    io_manager_key="lake_io_manager",
+    deps=[*_RAW_DEPS, inquiry_texts],
 )
 def inquiry_duplicates(
     context: dg.AssetExecutionContext,
@@ -69,7 +116,7 @@ def inquiry_duplicates(
     # One kind at a time, so only one corpus of parsed texts is held in memory.
     results: list[pl.DataFrame] = []
     for kind in _RAW_SOURCES:
-        raw = _load_raw(lake, kind, term)
+        raw = _load_documents(lake, kind, term)
         if raw.is_empty():
             context.log.info(f"{kind}: no rows for term {term}, skipping")
             continue

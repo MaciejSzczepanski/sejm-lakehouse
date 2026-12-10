@@ -25,14 +25,12 @@ kind, term, num and deputy_id.
 
 import difflib
 import re
-from typing import Literal
 
 import numpy as np
 import polars as pl
-from bs4 import BeautifulSoup
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-InquiryDocKind = Literal["interpellation", "written_question"]
+from sejm.derived.inquiry_texts import InquiryDocKind
 
 # Candidate filter only - pairs below it are never diffed. Copies found by the word diff sit
 # well above it (a few words changed in a text of hundreds).
@@ -46,13 +44,6 @@ DEFAULT_MAX_EDIT_WORDS = 4
 
 GROUP_KEYS = ["kind", "term", "deputy_id", "receipt_date"]
 
-# Header elements of the body HTML. Number, author list and receipt date differ between every
-# two documents, and int-title repeats the `title` column - none of it says anything about
-# whether two texts are the same, so it is dropped before comparing.
-_HEADER_SELECTOR = (
-    "h1, p.int-recipient, p.int-title, p.intAuthor, p.intDateTresc"
-)
-_WHITESPACE = re.compile(r"\s+")
 _WORD = re.compile(r"\w+")
 
 OUTPUT_COLUMNS = [
@@ -72,42 +63,26 @@ OUTPUT_COLUMNS = [
 ]
 
 
-def parse_inquiry_html(html: str | None) -> str | None:
-    """Plain text of an inquiry body, without the header (number, recipient, title, authors,
-    receipt date)."""
-    if html is None:
-        return None
-    soup = BeautifulSoup(html, "lxml")
-    root = soup.body or soup
-    for element in root.select(_HEADER_SELECTOR):
-        element.decompose()
-    text = _WHITESPACE.sub(" ", root.get_text(" ")).strip()
-    return text or None
-
-
 def prepare_documents(raw: pl.DataFrame, kind: InquiryDocKind) -> pl.DataFrame:
-    """One row per inquiry: parsed text and the `doc` string that gets compared.
+    """One row per inquiry with the `doc` string that gets compared.
 
     Expects columns num, term, title, receipt_date, from (list of deputy ids as strings) and
-    text_raw (body HTML, NULL when the API has no body yet).
+    text (body without its header, derived.inquiry_texts; NULL when the API has no body yet).
+    The header is left out on purpose: number, author list and receipt date differ between
+    every two documents and say nothing about whether two texts are the same.
     """
     return (
         raw.with_columns(
             pl.lit(kind).alias("kind"),
-            pl.col("text_raw")
-            .map_elements(parse_inquiry_html, return_dtype=pl.String)
-            .alias("text_clean"),
-        )
-        .with_columns(
-            pl.col("text_clean").is_not_null().alias("has_text"),
-            # NULL whenever text_clean is NULL - title alone is too short to call a copy.
+            pl.col("text").is_not_null().alias("has_text"),
+            # NULL whenever text is NULL - title alone is too short to call a copy.
             pl.concat_str(
-                [pl.col("title").fill_null(""), pl.col("text_clean")],
+                [pl.col("title").fill_null(""), pl.col("text")],
                 separator="\n",
             ).alias("doc"),
             pl.col("from").list.len().cast(pl.Int32).alias("authors_count"),
         )
-        .drop("text_raw", "text_clean")
+        .drop("text")
     )
 
 

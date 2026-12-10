@@ -30,6 +30,7 @@ sources:
     schema: derived
     description: Python-computed tables (orchestration/assets/sejm/derived).
     tables:
+      - name: inquiry_texts
       - name: inquiry_duplicates
       - name: committee_sitting_transcripts
       - name: committee_utterances

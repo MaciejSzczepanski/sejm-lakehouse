@@ -514,6 +514,31 @@ models:
       - name: print_number
         data_tests: [not_null]
 
+  - name: stg_sejm__inquiry_texts
+    description: >
+      Plain text of interpellations and written questions, one row per inquiry with a body:
+      the body without its header (number, recipient, title, authors, receipt date), a
+      paragraph per line, list items numbered as published. Computed in Python
+      (src/sejm/derived/inquiry_texts.py).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [kind, term, inquiry_number]
+    columns:
+      - name: inquiry_key
+        data_tests: [unique, not_null]
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [interpellation, written_question]
+      - name: body_text
+        description: Closing formula and signature included.
+        data_tests: [not_null]
+      - name: char_count
+        data_tests: [not_null]
+
   - name: stg_sejm__inquiry_duplicates
     description: >
       Near-duplicate flags for interpellations and written questions, one row per
