@@ -3,7 +3,12 @@ with source as (
 )
 
 select
+    -- same as stg_sejm__inquiry_texts / stg_sejm__inquiry_duplicates.inquiry_key, shared with
+    -- the other kind of inquiry (numbers alone repeat between interpellations and questions)
+    {{ dbt_utils.generate_surrogate_key(["'interpellation'", 'term', 'num']) }} as inquiry_key,
+    -- upsert key of the raw table, sha256 of num|term
     interpellation_key,
+    'interpellation' as kind,
     term,
     num as interpellation_number,
     title,

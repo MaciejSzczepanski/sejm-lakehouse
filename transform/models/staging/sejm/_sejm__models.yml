@@ -7,12 +7,13 @@ version: 2
 
 models:
   - name: stg_sejm__deputies
-    description: Deputies of a term as of its latest snapshot (daily for the current term, the end state for an ended one), one row per term and deputy.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, deputy_id]
+    description: >
+      Grain: (term, deputy_id); PK deputy_key.
+      Deputies of a term as of its latest snapshot (daily for the current term, the end state for an ended one), one row per term and deputy.
     columns:
+      - name: deputy_key
+        description: Surrogate PK (term, deputy_id).
+        data_tests: [unique, not_null]
       - name: term
         data_tests: [not_null]
       - name: deputy_id
@@ -49,14 +50,11 @@ models:
 
   - name: stg_sejm__statements
     description: >
+      Grain: (term, sitting_number, sitting_date, statement_number); PK statement_key.
       Statements from sitting transcripts, one row per statement of a sitting day - metadata
       only; the text is in stg_sejm__statement_transcripts and stg_sejm__statement_utterances.
       Statement 0 (is_proceedings_record) is the course of the whole day as recorded by the
       presiding officers.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, sitting_number, sitting_date, statement_number]
     columns:
       - name: statement_key
         data_tests: [unique, not_null]
@@ -116,15 +114,12 @@ models:
 
   - name: stg_sejm__statement_utterances
     description: >
+      Grain: (statement_key, utterance_number); PK utterance_key.
       Speaker turns of the statements, one row per turn. A statement is its speaker's turn,
       interrupted by turns of others woven in - mostly the presiding marshal - after which
       the speaker resumes in a new turn; is_statement_speaker tells them apart. Statement 0
       holds the turns of the presiding officers and the short ones of others in between.
       Plenary labels carry no club.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [statement_key, utterance_number]
     columns:
       - name: utterance_key
         data_tests: [unique, not_null]
@@ -206,16 +201,13 @@ models:
 
   - name: stg_sejm__statement_interjections
     description: >
+      Grain: (utterance_key, interjection_number); PK interjection_key.
       Transcriber's notes in parentheses taken out of the statement turns, one row per note:
       verbal interjections ("(Poseł X: Wstyd!)", "(Głos z sali: ...)"), reactions of the room
       ("(Oklaski)", "(Dzwonek)", "(Gwar na sali, dzwonek)") and procedural notes
       ("(Przewodnictwo w obradach obejmuje ...)", "(Wicemarszałek wyłącza mikrofon, ...)").
       Parentheses of the speech itself ("(druk nr 603)") stay in the text. Computed in Python
       (src/sejm/derived/statement_interjections.py).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [utterance_key, interjection_number]
     columns:
       - name: interjection_key
         data_tests: [unique, not_null]
@@ -273,10 +265,15 @@ models:
   - name: stg_sejm__votings
     description: Votings, one row per term, sitting and voting number. Individual votes are in `votes` (JSON).
     data_tests:
+      # kept next to the PK test: voting_key includes the sitting day, this also checks that
+      # voting numbers do not repeat across the days of a sitting
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, sitting_number, voting_number]
     columns:
+      - name: voting_key
+        description: Surrogate PK (term, sitting_number, sitting day, voting_number).
+        data_tests: [unique, not_null]
       - name: sitting_day_key
         data_tests: [not_null]
       - name: votes
@@ -285,12 +282,13 @@ models:
         description: JSON array of options for votings on lists (kind other than a plain yes/no).
 
   - name: stg_sejm__interpellations
-    description: Interpellations, one row per term and number.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, interpellation_number]
+    description: >
+      Grain: (term, interpellation_number); PK inquiry_key.
+      Interpellations, one row per term and number.
     columns:
+      - name: inquiry_key
+        description: Key shared by interpellations and written questions (kind, term, number).
+        data_tests: [unique, not_null]
       - name: interpellation_key
         data_tests: [unique, not_null]
       - name: author_ids
@@ -299,12 +297,13 @@ models:
         description: Text of the interpellation (HTML), NULL while the API has no body.
 
   - name: stg_sejm__written_questions
-    description: Written questions (zapytania pisemne), one row per term and number.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, written_question_number]
+    description: >
+      Grain: (term, written_question_number); PK inquiry_key.
+      Written questions (zapytania pisemne), one row per term and number.
     columns:
+      - name: inquiry_key
+        description: Key shared by interpellations and written questions (kind, term, number).
+        data_tests: [unique, not_null]
       - name: written_question_key
         data_tests: [unique, not_null]
       - name: author_ids
@@ -326,13 +325,10 @@ models:
 
   - name: stg_sejm__clubs
     description: >
+      Grain: (term, club_id); PK club_key.
       Parliamentary clubs and circles, one row per term and club - every club seen in the
       daily snapshots of the API's club list (which has only the clubs existing on the day),
       attributes from the latest snapshot that has it.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, club_id]
     columns:
       - name: club_key
         data_tests: [unique, not_null]
@@ -353,15 +349,12 @@ models:
 
   - name: stg_sejm__clubs_members
     description: >
+      Grain: (deputy_key, club_id, function_appointment_date); PK club_member_key.
       Club members over the whole term, including those who left, one row per term, club,
       deputy and function held in the club. A deputy who rejoined a club has rows for each
       membership (distinct join_date). Every row seen in the daily snapshots, from the latest
       that has it: the API serves only the members of clubs existing on the day, so the
       members of a dissolved club stay here with is_current false.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [deputy_key, club_id, function_appointment_date]
     columns:
       - name: club_member_key
         description: Surrogate PK of `(term, deputy id, club_id, function_appointment_date)`.
@@ -420,14 +413,11 @@ models:
 
   - name: stg_sejm__committee_members
     description: >
+      Grain: (deputy_key, committee_code, join_date); PK committee_member_key.
       Members of committees and subcommittees over the whole term, former ones included,
       one row per membership period. A deputy who left a committee and rejoined it has a
       row per period (distinct join_date). Functions held within the period are in
       `functions`.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [deputy_key, committee_code, join_date]
     columns:
       - name: committee_member_key
         description: Surrogate PK of `(term, committee_code, deputy id, join_date)`.
@@ -455,11 +445,9 @@ models:
           [{appointmentDate, dismissalDate, functionType, name}].
 
   - name: stg_sejm__committee_sittings
-    description: Committee sittings, one row per term, committee and sitting number.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, committee_code, sitting_number]
+    description: >
+      Grain: (term, committee_code, sitting_number); PK committee_sitting_key.
+      Committee sittings, one row per term, committee and sitting number.
     columns:
       - name: committee_sitting_key
         data_tests: [unique, not_null]
@@ -468,12 +456,9 @@ models:
 
   - name: stg_sejm__committee_sitting_html
     description: >
+      Grain: (term, committee_code, sitting_number); PK committee_sitting_key.
       Published HTML records of committee sittings, one row per sitting. Sittings whose
       record isn't published (yet) have no row here.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, committee_code, sitting_number]
     columns:
       - name: committee_sitting_key
         data_tests:
@@ -516,14 +501,11 @@ models:
 
   - name: stg_sejm__inquiry_texts
     description: >
+      Grain: (kind, term, inquiry_number); PK inquiry_key.
       Plain text of interpellations and written questions, one row per inquiry with a body:
       the body without its header (number, recipient, title, authors, receipt date), a
       paragraph per line, list items numbered as published. Computed in Python
       (src/sejm/derived/inquiry_texts.py).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [kind, term, inquiry_number]
     columns:
       - name: inquiry_key
         data_tests: [unique, not_null]
@@ -587,15 +569,12 @@ models:
 
   - name: stg_sejm__committee_utterances
     description: >
+      Grain: (transcript_key, utterance_number); PK utterance_key.
       Speaker turns of committee sitting records, one row per turn of each distinct record
       (joint sittings once). Members of the government speak under their government title
       only, without "poseł" or club, even when they are deputies - government_function
       carries the title; matching them to deputies is not done here. Civil servants of
       the ministries and KPRM are government speakers as well.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [transcript_key, utterance_number]
     columns:
       - name: utterance_key
         data_tests: [unique, not_null]

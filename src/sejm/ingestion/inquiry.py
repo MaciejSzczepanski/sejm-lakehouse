@@ -78,7 +78,7 @@ schema_inquiry = pl.Schema(
 )
 
 
-def fetch_inquires_list(
+def fetch_inquiries_list(
     client: SejmApiClient,
     kind: InquiryKind,
     term: int,
@@ -119,7 +119,7 @@ def fetch_inquires_list(
     return from_json(results, schema_inquiry)
 
 
-def fetch_inquire_text(
+def fetch_inquiry_text(
     client: SejmApiClient, endpoint: str, term: int | str | None = None
 ) -> str:
     """Fetch a relative endpoint (e.g. 'interpellations/{num}/body') scoped to `term`.
@@ -142,7 +142,7 @@ def fetch_inquiry_term(
     table = INQUIRY_TABLES[kind]
     if last_modified:
         last_modified = last_modified + timedelta(seconds=1)
-    listing = fetch_inquires_list(
+    listing = fetch_inquiries_list(
         client, kind, term, modified_since=last_modified
     )
     if listing.is_empty():
@@ -153,7 +153,7 @@ def fetch_inquiry_term(
             [
                 {
                     "num": num,
-                    "body": fetch_inquire_text(
+                    "body": fetch_inquiry_text(
                         client, f"{kind}/{num}/body", term=term
                     ),
                 }
@@ -184,7 +184,7 @@ def find_modified_inquiry_dates(
     """sentDates of items modified since `modified_since` (ISO datetime) - drives the daily
     freshness check. Covers both brand-new items (lastModified ~ creation time) and late
     replies added to previously-ingested days, in one query."""
-    df = fetch_inquires_list(
+    df = fetch_inquiries_list(
         client,
         kind,
         int(term),

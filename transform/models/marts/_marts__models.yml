@@ -8,6 +8,8 @@ models:
       meeting date and all deputies who spoke. Speeches at joint meetings are attributed by
       membership, see participation_type; the model header lists the usual filters.
     data_tests:
+      # kept next to the PK test: meeting_committee_deputy_key hashes (transcript, committee,
+      # deputy), this also checks that a committee sitting has a single record
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, committee_code, committee_sitting_number, deputy_id]
@@ -65,6 +67,8 @@ models:
       row of a joint meeting (is_meeting_row picks one row per meeting), see the model
       header.
     data_tests:
+      # kept next to the PK test: meeting_committee_key hashes (transcript, committee), this
+      # also checks that a committee sitting has a single record
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, committee_code, committee_sitting_number]
@@ -130,18 +134,10 @@ models:
 
   - name: obt_sejm__deputy_party_discipline
     description: >
+      Grain: (term, sitting_number, voting_number, deputy_id, voting_club); PK deputy_voting_club_key.
       Votes of deputies against the lines of the clubs, one row per (voting, deputy, club):
       each deputy's vote is compared with the line of every club in the voting, the deputy's
       own club included (deputy_club = voting_club). Incremental by sitting days.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns:
-              - term
-              - sitting_number
-              - voting_number
-              - deputy_id
-              - voting_club
     columns:
       - name: deputy_voting_club_key
         description: Surrogate PK of the row, for the unique test.
@@ -163,6 +159,7 @@ models:
 
   - name: obt_sejm__club_voting_comparison
     description: >
+      Grain: (term, sitting_number, voting_number, club, compared_club); PK voting_club_pair_key.
       Lines of two clubs in the same voting side by side, one row per (voting, club,
       compared club): every club in the voting against every other one, with the voting's
       attributes. Each pair is there twice, once from either side; is_ordered_pair picks one
@@ -170,9 +167,6 @@ models:
       ('no_line' when the club split); is_same_* is true only when both clubs had a line and
       it was the same. 'niez.' (deputies in no club) is compared like a club.
     data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, sitting_number, voting_number, club, compared_club]
       - dbt_utils.expression_is_true:
           arguments:
             expression: "club != compared_club"
@@ -224,6 +218,7 @@ models:
 
   - name: agg_sejm__club_pair_votings
     description: >
+      Grain: (term, sitting_number, club, compared_club); PK sitting_club_pair_key.
       Agreement of two clubs in the votings of a sitting, one row per (sitting, club,
       compared club) - obt_sejm__club_voting_comparison summed up. Each pair is there twice,
       once from either side (is_ordered_pair picks one). For each kind of line: the votings
@@ -231,9 +226,6 @@ models:
       share of the two. Counts sum further to a month or the term; shares must be recomputed
       from the summed counts.
     data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, sitting_number, club, compared_club]
       - dbt_utils.expression_is_true:
           arguments:
             expression: >
@@ -285,16 +277,13 @@ models:
 
   - name: obt_sejm__statements
     description: >
+      Grain: (term, sitting_number, sitting_date, statement_number); PK statement_key.
       Plenary statements, one row per statement: the sitting day, the agenda item, the
       speaker - a deputy described as in obt_sejm__committee_deputy_activity, with the club
       on the sitting day - the presiding officer who gave the floor, and the measures of
       int_sejm__statements (length, turns woven in, heckling, the room's reactions; see its
       docs). Statement 0 of each day (is_proceedings_record) is the record of the presiding
       officers, with no speaker; the model header lists the usual filters.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, sitting_number, sitting_date, statement_number]
     columns:
       - name: statement_key
         description: Surrogate PK of the statement, for the unique test.
@@ -338,21 +327,12 @@ models:
 
   - name: obt_sejm__statement_interjections
     description: >
+      Grain: (term, sitting_number, sitting_date, statement_number, utterance_number, interjection_number); PK interjection_key.
       Interjections in plenary statements - heckling, reactions of the room, procedural
       notes - one row per transcriber's note, with who interjected, whose turn it hit, their
       clubs on the sitting day, the statement, its agenda item and the officer presiding over
       it. deputy_pair_key groups the heckling between two deputies regardless of direction;
       the model header lists the usual filters.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns:
-              - term
-              - sitting_number
-              - sitting_date
-              - statement_number
-              - utterance_number
-              - interjection_number
     columns:
       - name: interjection_key
         description: Surrogate PK of the note, for the unique test.
@@ -431,15 +411,13 @@ models:
 
   - name: agg_sejm__deputy_pair_interjections
     description: >
+      Grain: (deputy_pair_key, term, sitting_number, sitting_date); PK deputy_pair_sitting_day_key.
       Heckling between two deputies, one row per pair of deputies and sitting day - the
       verbal notes of obt_sejm__statement_interjections with a deputy_pair_key, summed up
       with the direction, the place (speeches, presiding officer's turns, statement 0) and
       the agenda items kept; sums further to a sitting, a month or the term. Deputies a and b
       are the pair in alphabetical order, as in deputy_pair_label.
     data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [deputy_pair_key, term, sitting_number, sitting_date]
       - dbt_utils.expression_is_true:
           arguments:
             expression: "interjections_count = a_to_b_count + b_to_a_count"
@@ -483,3 +461,203 @@ models:
         description: Notes in statement 0, the record of the presiding officers.
       - name: interjection_tokens_count
         description: Words of the notes' text (macros/count_tokens.sql).
+
+  - name: obt_sejm__inquiry
+    description: >
+      Grain: (kind, term, inquiry_number, deputy_id); PK inquiry_author_key.
+      Interpellations and written questions, one row per (inquiry, author), with the
+      author's club and its size on the receipt date, the deputy's attributes as they stand
+      now, the parsed text, replies and the templated-copy flag. Inquiry columns repeat on
+      every co-author's row: is_inquiry_row picks one row per inquiry, author_weight shares
+      an inquiry among its authors; see the model header.
+    columns:
+      - name: inquiry_author_key
+        description: Surrogate PK of the row; same as stg_sejm__inquiry_duplicates.
+        data_tests: [unique, not_null]
+      - name: inquiry_key
+        description: The inquiry (kind, term, number), shared by its co-authors' rows.
+        data_tests: [not_null]
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [interpellation, written_question]
+      - name: deputy_id
+        description: The author's number in the term (API MP id).
+        data_tests: [not_null]
+      - name: receipt_date
+        data_tests: [not_null]
+      - name: body_text
+        description: Text of the inquiry without its header, a paragraph per line; NULL while the API has no body.
+      - name: author_position
+        description: Place of the author in the API's list of authors, from 1.
+        data_tests: [not_null]
+      - name: deputy_name
+        data_tests: [not_null]
+      - name: club_id_at_receipt
+        description: Club of the author on the receipt date (int_sejm__deputy_club_periods).
+        data_tests: [not_null]
+      - name: club_members_count_at_receipt
+        description: Members of club_id_at_receipt on the receipt date (int_sejm__club_daily_size).
+        data_tests: [not_null]
+      - name: current_club_id
+        description: The deputy's club now (latest deputy snapshot), not on the receipt date.
+      - name: is_duplicate
+        description: >
+          A templated copy - the same author filed a nearly identical text the same day
+          (stg_sejm__inquiry_duplicates); false for originals and for inquiries not compared yet.
+        data_tests: [not_null]
+      - name: answers_count
+        description: Replies that are answers (prolongations - requests for more time - not counted).
+        data_tests: [not_null]
+      - name: days_to_first_answer
+        description: Days from sending the inquiry to the recipient to the first answer.
+      - name: answer_delayed_days
+        description: Days the answer is overdue, as the API gives it.
+      - name: is_inquiry_row
+        description: One row per inquiry (its first author); filter on it for inquiry-level totals.
+        data_tests: [not_null]
+      - name: author_weight
+        description: 1 / authors_count; sums to 1 per inquiry, for totals that count a co-authored inquiry once.
+        data_tests: [not_null]
+
+  - name: agg_sejm__club_daily_inquiries
+    description: >
+      Grain: (term, club_id, date); PK club_day_key.
+      Daily interpellations and written questions per club, one row per (term, club, date) that
+      the club existed (int_sejm__club_daily_size); days without inquiries carry 0. A co-authored
+      inquiry counts once per club with at least one co-author on the receipt date, so sums across
+      clubs overcount cross-club inquiries (take Sejm totals from obt_sejm__inquiry). Every
+      measure is additive across days; compute shares and means after summing. inquiries_*
+      columns sum both kinds.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: >
+              interpellations_count = interpellations_duplicated_count + interpellations_unique_count
+              AND interpellations_unique_count = interpellations_group_count + interpellations_alone_count
+              AND interpellations_group_club_authors_sum <= interpellations_group_authors_sum
+              AND written_questions_count = written_questions_duplicated_count + written_questions_unique_count
+              AND written_questions_unique_count = written_questions_group_count + written_questions_alone_count
+              AND written_questions_group_club_authors_sum <= written_questions_group_authors_sum
+              AND inquiries_count = inquiries_duplicated_count + inquiries_unique_count
+              AND inquiries_unique_count = inquiries_group_count + inquiries_alone_count
+              AND inquiries_group_club_authors_sum <= inquiries_group_authors_sum
+              AND inquiries_count = interpellations_count + written_questions_count
+              AND inquiries_duplicated_count = interpellations_duplicated_count + written_questions_duplicated_count
+              AND inquiries_unique_count = interpellations_unique_count + written_questions_unique_count
+              AND inquiries_group_count = interpellations_group_count + written_questions_group_count
+              AND inquiries_alone_count = interpellations_alone_count + written_questions_alone_count
+              AND inquiries_group_authors_sum = interpellations_group_authors_sum + written_questions_group_authors_sum
+              AND inquiries_group_club_authors_sum = interpellations_group_club_authors_sum + written_questions_group_club_authors_sum
+    columns:
+      - name: club_day_key
+        description: Surrogate PK of the row (term, club, date), from int_sejm__club_daily_size.
+        data_tests: [unique, not_null]
+      - name: term
+        data_tests: [not_null]
+      - name: club_id
+        description: Club abbreviation on the date (e.g. KO, PiS, niez.).
+        data_tests: [not_null]
+      - name: club_name
+        description: Full name of the club.
+      - name: date
+        description: Calendar day the club existed.
+        data_tests: [not_null]
+      - name: members_count
+        description: Members of the club on the date (int_sejm__club_daily_size).
+        data_tests: [not_null]
+      - name: inferred_members_count
+        description: Members whose club period on the date was inferred from votes.
+        data_tests: [not_null]
+      - name: deputies_count
+        description: Active deputies across all clubs (incl. niez.) on the date.
+        data_tests: [not_null]
+      - name: members_share
+        description: members_count / deputies_count on the date.
+        data_tests: [not_null]
+      - name: interpellations_count
+        description: >
+          Interpellations filed by the club on the date (duplicates included).
+        data_tests: [not_null]
+      - name: interpellations_duplicated_count
+        description: >
+          Of these, flagged as templated copies (is_duplicate).
+        data_tests: [not_null]
+      - name: interpellations_unique_count
+        description: >
+          Of these, non-duplicates (NOT is_duplicate).
+        data_tests: [not_null]
+      - name: interpellations_group_count
+        description: >
+          Non-duplicates that are co-authored (is_coauthored).
+        data_tests: [not_null]
+      - name: interpellations_alone_count
+        description: >
+          Non-duplicates with a single author (NOT is_coauthored).
+        data_tests: [not_null]
+      - name: interpellations_group_authors_sum
+        description: >
+          Sum of authors_count (all co-authors, any club) over group_count; divide by interpellations_group_count for the mean number of authors.
+        data_tests: [not_null]
+      - name: interpellations_group_club_authors_sum
+        description: >
+          Sum of the club's own co-authors over group_count; divide by interpellations_group_count for the mean club co-authors per inquiry.
+        data_tests: [not_null]
+      - name: written_questions_count
+        description: >
+          Written questions filed by the club on the date (duplicates included).
+        data_tests: [not_null]
+      - name: written_questions_duplicated_count
+        description: >
+          Of these, flagged as templated copies (is_duplicate).
+        data_tests: [not_null]
+      - name: written_questions_unique_count
+        description: >
+          Of these, non-duplicates (NOT is_duplicate).
+        data_tests: [not_null]
+      - name: written_questions_group_count
+        description: >
+          Non-duplicates that are co-authored (is_coauthored).
+        data_tests: [not_null]
+      - name: written_questions_alone_count
+        description: >
+          Non-duplicates with a single author (NOT is_coauthored).
+        data_tests: [not_null]
+      - name: written_questions_group_authors_sum
+        description: >
+          Sum of authors_count (all co-authors, any club) over group_count; divide by written_questions_group_count for the mean number of authors.
+        data_tests: [not_null]
+      - name: written_questions_group_club_authors_sum
+        description: >
+          Sum of the club's own co-authors over group_count; divide by written_questions_group_count for the mean club co-authors per inquiry.
+        data_tests: [not_null]
+      - name: inquiries_count
+        description: >
+          Inquiries (interpellations + written questions) filed by the club on the date (duplicates included).
+        data_tests: [not_null]
+      - name: inquiries_duplicated_count
+        description: >
+          Of these, flagged as templated copies (is_duplicate).
+        data_tests: [not_null]
+      - name: inquiries_unique_count
+        description: >
+          Of these, non-duplicates (NOT is_duplicate).
+        data_tests: [not_null]
+      - name: inquiries_group_count
+        description: >
+          Non-duplicates that are co-authored (is_coauthored).
+        data_tests: [not_null]
+      - name: inquiries_alone_count
+        description: >
+          Non-duplicates with a single author (NOT is_coauthored).
+        data_tests: [not_null]
+      - name: inquiries_group_authors_sum
+        description: >
+          Sum of authors_count (all co-authors, any club) over group_count; divide by inquiries_group_count for the mean number of authors.
+        data_tests: [not_null]
+      - name: inquiries_group_club_authors_sum
+        description: >
+          Sum of the club's own co-authors over group_count; divide by inquiries_group_count for the mean club co-authors per inquiry.
+        data_tests: [not_null]

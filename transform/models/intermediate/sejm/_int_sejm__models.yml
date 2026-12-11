@@ -3,12 +3,9 @@ version: 2
 models:
   - name: int_sejm__deputy_voting_electronic
     description: >
+      Grain: (deputy_key, voting_key); PK deputy_voting_key.
       Individual deputy votes for ELECTRONIC votings, one row per
       (deputy, voting).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [deputy_key, voting_key]
     columns:
       - name: deputy_voting_key
         description: Surrogate PK of `(deputy_key, voting_key)`.
@@ -31,12 +28,9 @@ models:
 
   - name: int_sejm__deputy_voting_list
     description: >
+      Grain: (deputy_key, voting_key, option_index); PK deputy_voting_option_key.
       Individual deputy votes per option for ON_LIST votings, one row per
       (deputy, voting, option).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [deputy_key, voting_key, option_index]
     columns:
       - name: deputy_voting_option_key
         description: Surrogate PK of `(deputy_key, voting_key, option_index)`.
@@ -68,12 +62,9 @@ models:
 
   - name: int_sejm__club_voting
     description: >
+      Grain: (voting_key, club, vote); PK club_voting_key.
       Vote counts per club in each voting, one row per (voting, club, vote).
       Fact table for club-level voting behaviour (e.g. spotting ties between options).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [voting_key, club, vote]
     columns:
       - name: club_voting_key
         description: Surrogate PK of `(voting_key, club, vote)`.
@@ -129,15 +120,12 @@ models:
 
   - name: int_sejm__committee_meeting_committees
     description: >
+      Grain: (transcript_key, committee_code); PK meeting_committee_key.
       Committees of each committee meeting with a published record, one row per (record,
       committee) - that is, one row per committee sitting held at the meeting: the
       committees of the sittings carrying the record and their joint_with partners.
       joint_with entries with num 0 (another committee's opinion taken, not a joint sitting)
       are left out.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [transcript_key, committee_code]
     columns:
       - name: meeting_committee_key
         description: Surrogate PK of `(transcript_key, committee_code)`.
@@ -246,14 +234,11 @@ models:
 
   - name: int_sejm__committee_meeting_deputies
     description: >
+      Grain: (transcript_key, committee_code, deputy_key); PK meeting_committee_deputy_key.
       Deputies at committee meetings, one row per (meeting, committee of the meeting,
       deputy): every member of the committee on the meeting date (spoken or not) and every
       deputy who spoke, against each committee of the meeting. Speeches at joint meetings
       are attributed by membership on the meeting date.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [transcript_key, committee_code, deputy_key]
     columns:
       - name: meeting_committee_deputy_key
         description: Surrogate PK of `(transcript_key, committee_code, deputy_key)`.
@@ -293,16 +278,13 @@ models:
 
   - name: int_sejm__sitting_day_presiding_officers
     description: >
+      Grain: (sitting_day_key, presiding_role, presiding_name); PK presiding_officer_key.
       Presiding officers of each sitting day - the Marshal, the vice-marshals, the senior
       marshal - one row per sitting day, officer and role. From the list in the header of
       statement 0 ("Na posiedzeniu przewodniczą marszałek Sejmu ... oraz wicemarszałkowie
       ..."), the chair-change notes of the day and the officers' turns. Names the bare
       "Marszałek" label of the plenary turns: the officer in the marshal role, when the day
       has exactly one.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [sitting_day_key, presiding_role, presiding_name]
     columns:
       - name: presiding_officer_key
         data_tests: [unique, not_null]
@@ -507,13 +489,11 @@ models:
 
   - name: int_sejm__club_daily_size
     description: >
+      Grain: (term, club_id, date); PK club_day_key.
       Members of each club and circle per day, one row per (term, club, date) with at least
       one member, from int_sejm__deputy_club_periods. Days run to today, for an ended term
       to its end. The average size over a range of days is sum(members_count) / days.
     data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [term, club_id, date]
       - dbt_utils.expression_is_true:
           arguments:
             expression: "deputies_count <= 460"
