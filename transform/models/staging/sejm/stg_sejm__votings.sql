@@ -29,4 +29,4 @@ select
     links,
     _loaded_at as loaded_at
 from source
-where topic not like '%kworum%'
+where coalesce(topic, '') not like '%kworum%'

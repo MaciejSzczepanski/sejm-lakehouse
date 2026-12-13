@@ -7,6 +7,21 @@ WITH club_voting AS (
     SELECT * FROM {{ ref("sejm", "int_sejm__club_voting") }}
 ),
 
+club_ids AS (
+    SELECT
+        term,
+        club,
+        club_id
+    FROM {{ ref("sejm", "int_sejm__voting_club_ids") }}
+),
+
+votings AS (
+    SELECT
+        voting_key,
+        term
+    FROM {{ ref("sejm", "int_sejm__votings") }}
+),
+
 most_votes AS (
     SELECT
         voting_key,
@@ -88,6 +103,17 @@ majority_tie_max_wo_absent AS (
         ) AS is_majority_wo_absent
     FROM votings_fractions_no_absent
     ORDER BY voting_key ASC, club ASC, n_wo_absent DESC, vote ASC
+),
+
+-- the club's id over time (club_id) for its name of the day (club)
+line_club_ids AS (
+    SELECT DISTINCT
+        cv.voting_key,
+        cv.club,
+        ci.club_id
+    FROM club_voting AS cv
+    INNER JOIN votings AS v ON cv.voting_key = v.voting_key
+    LEFT JOIN club_ids AS ci ON v.term = ci.term AND cv.club = ci.club
 )
 
 SELECT
@@ -110,3 +136,4 @@ SELECT
 
 FROM majority_tie_max
 INNER JOIN majority_tie_max_wo_absent USING (voting_key, club)
+LEFT JOIN line_club_ids USING (voting_key, club)

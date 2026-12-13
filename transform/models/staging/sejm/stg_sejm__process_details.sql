@@ -11,6 +11,7 @@ deduplicated as (
 )
 
 select
+    {{ dbt_utils.generate_surrogate_key(['term', 'number']) }} as process_key,
     term,
     number as process_number,
     title,

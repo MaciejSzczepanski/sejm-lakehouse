@@ -3,9 +3,10 @@ version: 2
 seeds:
   - name: deputy_name_aliases
     description: >
-      Deputy names as they appear in committee records and plenary statements that the
-      matching rules (macros/resolve_deputy_names.sql) can't resolve (wrong first name,
-      changed or shortened surname), mapped by hand to the deputy. Checked before the rules.
+      Deputy names as they appear in committee records, plenary statements and print cover
+      letters that the matching rules (macros/resolve_deputy_names.sql) can't resolve (wrong
+      first name, changed or shortened surname, an OCR misreading), mapped by hand to the
+      deputy. Checked before the rules.
     config:
       column_types:
         term: bigint
@@ -32,3 +33,91 @@ seeds:
         data_tests: [not_null]
       - name: end_date
         description: Last day of the term; empty for the current one.
+
+  - name: process_stage_milestones
+    description: >
+      Maps the stages of legislative processes (int_sejm__process_stages) to the milestones
+      of int_sejm__process_milestones. A stage is identified by stage_level, the name of its
+      parent stage (empty for level 1) and its name: stage_type alone is ambiguous
+      (SejmReading is I, II or III reading), and a Voting sub-stage means the final vote only
+      under III reading. Every stage the API uses has a row, an empty milestone when it is
+      not one; tests/assert_process_stages_mapped.sql catches new names. Kept by hand.
+    config:
+      column_types:
+        stage_level: integer
+        parent_stage_name: varchar
+        stage_type: varchar
+        stage_name: varchar
+        milestone: varchar
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [stage_level, parent_stage_name, stage_name]
+    columns:
+      - name: stage_level
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2]
+      - name: parent_stage_name
+        description: Name of the enclosing stage for a sub-stage; empty for a stage.
+      - name: stage_type
+        description: API stageType, for reading only (not part of the key); empty where the API gives none.
+      - name: stage_name
+        data_tests: [not_null]
+      - name: milestone
+        description: Milestone the stage marks; empty when it marks none.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - submitted
+                  - government_position
+                  - first_reading_referral
+                  - first_reading
+                  - committee_work
+                  - public_hearing
+                  - committee_report
+                  - second_reading
+                  - third_reading
+                  - third_reading_voting
+                  - senate_position
+                  - senate_position_consideration
+                  - to_president
+                  - president_signature
+                  - president_veto
+                  - president_to_tribunal
+                  - veto_consideration
+                  - veto_consideration_voting
+                  - end
+
+  - name: coalition_clubs
+    description: >
+      Clubs of the governing coalition, per term, with the days they belonged to it (valid_to
+      exclusive, 9999-12-31 while they still do); every other club counts as opposition,
+      deputies outside any club (niez.) as neither. Term 10: the parties of the 15 October
+      coalition (KO, PSL, Polska 2050, Lewica) from the first sitting, before the government
+      was sworn in, and Centrum (split off Polska 2050) from its founding. Clubs by their id
+      over time, the present one (int_sejm__deputy_club_periods.club_id; for the votes
+      int_sejm__club_voting_line.club_id): Polska2050 also for Polska2050-TD, PSL-TD for PSL,
+      Lewica for Nowa_Lewica. A term without rows has no sides. Kept by hand: add a club joining the coalition, set
+      valid_to for one leaving it.
+    config:
+      column_types:
+        term: bigint
+        club_id: varchar
+        valid_from: date
+        valid_to: date
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, club_id, valid_from]
+    columns:
+      - name: club_id
+        description: As int_sejm__deputy_club_periods.club_id.
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        data_tests: [not_null]

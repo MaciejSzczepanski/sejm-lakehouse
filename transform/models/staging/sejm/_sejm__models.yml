@@ -499,6 +499,86 @@ models:
       - name: print_number
         data_tests: [not_null]
 
+  - name: stg_sejm__print_cover_texts
+    description: >
+      Grain: (term, print_number).
+      Cover letters of the prints of deputies' bills and draft resolutions: the downloads
+      (raw.print_files, PDFs in data/landing) with the letter read from them
+      (derived.print_cover_texts) and the signatures split into signatory_labels;
+      parse_status says why a print has none. See the model header for the parsing rules.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, print_number]
+    columns:
+      - name: print_number
+        data_tests: [not_null]
+      - name: signatory_labels
+        description: Names of the signing deputies as printed, in letter order.
+      - name: text_source
+        description: >
+          text_layer, ocr (a scanned letter, OCR-ed by derived/print_cover_texts) or mixed;
+          NULL without text.
+      - name: ocr_engine
+        description: Tesseract version, language and resolution of the OCR; NULL without OCR.
+      - name: parse_status
+        description: >
+          ok; no_end_marker (signatures found, the letter's last line not: the list may be
+          cut short); no_signatures; no_text (a page with no text even through OCR);
+          unreadable (missing from data/landing, not a PDF or OCR failed - retried on the
+          next run); not_read (downloaded, not read since); not_found.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  [ok, no_end_marker, no_signatures, no_text, unreadable, not_read, not_found]
+          - accepted_values:
+              name: stg_sejm__print_cover_texts_parsed
+              arguments:
+                values: [ok, not_found]
+              config:
+                severity: warn
+
+  - name: stg_sejm__bills
+    description: >
+      Grain: (term, bill_number); PK bill_key.
+      Bills and draft resolutions submitted to the Sejm (projekty wniesione), one row per
+      submission in its current state (status, withdrawal, public consultation).
+    columns:
+      - name: bill_key
+        description: Surrogate PK (term, bill_number).
+        data_tests: [unique, not_null]
+      - name: term
+        data_tests: [not_null]
+      - name: bill_number
+        description: Internal Sejm document number (e.g. RPW/21481/2025), trimmed.
+        data_tests: [not_null]
+      - name: print_number
+        description: >
+          Sejm print number (stg_sejm__prints.print_number), once the submission has one; not
+          unique - a few prints cover more than one submission.
+      - name: applicant_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [DEPUTIES, GOVERNMENT, COMMITTEE, PRESIDENT, SENATE, CITIZENS, PRESIDIUM]
+      - name: submission_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [BILL, DRAFT_RESOLUTION, BILL_AMENDMENT, RESOLUTION_AMENDMENT]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ACTIVE, WITHDRAWN, NOT_PROCEEDED]
+      - name: senders_number
+        description: Number given by the sender, e.g. KPRM.
+
   - name: stg_sejm__inquiry_texts
     description: >
       Grain: (kind, term, inquiry_number); PK inquiry_key.

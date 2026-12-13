@@ -71,19 +71,16 @@ def prepare_documents(raw: pl.DataFrame, kind: InquiryDocKind) -> pl.DataFrame:
     The header is left out on purpose: number, author list and receipt date differ between
     every two documents and say nothing about whether two texts are the same.
     """
-    return (
-        raw.with_columns(
-            pl.lit(kind).alias("kind"),
-            pl.col("text").is_not_null().alias("has_text"),
-            # NULL whenever text is NULL - title alone is too short to call a copy.
-            pl.concat_str(
-                [pl.col("title").fill_null(""), pl.col("text")],
-                separator="\n",
-            ).alias("doc"),
-            pl.col("from").list.len().cast(pl.Int32).alias("authors_count"),
-        )
-        .drop("text")
-    )
+    return raw.with_columns(
+        pl.lit(kind).alias("kind"),
+        pl.col("text").is_not_null().alias("has_text"),
+        # NULL whenever text is NULL - title alone is too short to call a copy.
+        pl.concat_str(
+            [pl.col("title").fill_null(""), pl.col("text")],
+            separator="\n",
+        ).alias("doc"),
+        pl.col("from").list.len().cast(pl.Int32).alias("authors_count"),
+    ).drop("text")
 
 
 def explode_authors(docs: pl.DataFrame) -> pl.DataFrame:
@@ -129,9 +126,7 @@ def _cluster_group(
     # No IDF: with hundreds of copies of one template IDF would down-weight the shared text.
     # Without it the cosine of two documents doesn't depend on the rest of the corpus, so
     # fitting per group is exact and keeps the vocabulary small.
-    vectorizer = TfidfVectorizer(
-        ngram_range=(1, 2), sublinear_tf=True, use_idf=False
-    )
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, use_idf=False)
     try:
         X = vectorizer.fit_transform(docs)
     except ValueError:  # empty vocabulary - nothing to compare on
@@ -146,9 +141,7 @@ def _cluster_group(
         max_similarity[i] = similarity.max()
 
         candidates = [
-            leader
-            for leader in leaders
-            if similarity[leader] >= similarity_threshold
+            leader for leader in leaders if similarity[leader] >= similarity_threshold
         ]
         # Most similar original first; the first one within the edit budget wins.
         for leader in sorted(candidates, key=lambda c: -similarity[c]):
@@ -211,9 +204,7 @@ def flag_duplicates(
             pl.col("cluster_size").fill_null(1).cast(pl.Int32),
             pl.col("original_num").fill_null(pl.col("num")),
         )
-        .with_columns(
-            (pl.col("num") != pl.col("original_num")).alias("is_duplicate")
-        )
+        .with_columns((pl.col("num") != pl.col("original_num")).alias("is_duplicate"))
         .select(OUTPUT_COLUMNS)
     )
 

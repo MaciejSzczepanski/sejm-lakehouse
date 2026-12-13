@@ -197,29 +197,22 @@ def fetch_print_attachment(
 def fetch_processes_list(
     client: SejmApiClient,
     term: int,
-    last_modified: datetime | str | None = None,
+    last_modified: datetime | None = None,
 ) -> pl.DataFrame:
+    """List the processes of a term, only those changed after last_modified if given.
 
-    if last_modified and isinstance(last_modified, datetime):
-        last_modified_str = last_modified.strftime("%Y-%m-%dT%H:%M:%S")
-    elif last_modified or isinstance(last_modified, str):
-        last_modified_str = last_modified
-    else:
-        last_modified_str = None
-
+    The filter runs here on change_date, not in the API: the endpoint takes modifiedSince
+    (strictly later), but the public docs don't show it, and the whole list is a few pages
+    anyway; what costs is fetching the details of each process.
+    """
     output = []
     offset = 0
-    limit = 100
+    limit = 500
     while True:
-        endpoint = "processes"
-        params = {
-            "limit": limit,
-            "offset": offset,
-            "changeDate": last_modified_str,
-        }
-
         response = client.fetch_data(
-            endpoint=endpoint, term=term, params=params
+            endpoint="processes",
+            term=term,
+            params={"limit": limit, "offset": offset},
         )
         results = response.json()
         if not results:
@@ -228,12 +221,15 @@ def fetch_processes_list(
         offset += limit
     if not output:
         return from_json([], processes_schema)
-    return pl.concat(output).with_columns(term=pl.lit(term, dtype=pl.Int64))
+    processes = pl.concat(output).with_columns(term=pl.lit(term, dtype=pl.Int64))
+    if last_modified is not None:
+        processes = processes.filter(pl.col("change_date") > last_modified)
+    return processes
 
 
 def fetch_process_details(
     client: SejmApiClient,
-    term: str,
+    term: int,
     process_id: str,
 ) -> pl.DataFrame:
     endpoint = f"processes/{process_id}"

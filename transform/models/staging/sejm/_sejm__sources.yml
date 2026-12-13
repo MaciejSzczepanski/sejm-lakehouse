@@ -10,6 +10,7 @@ sources:
     description: Data from api.sejm.gov.pl, loaded by the orchestration/assets/sejm/raw assets.
     tables:
       - name: bilateral_groups
+      - name: bills
       - name: clubs
       - name: clubs_members
       - name: committee_sitting_html
@@ -18,6 +19,7 @@ sources:
       - name: committees_sittings
       - name: deputies
       - name: interpellations
+      - name: print_files
       - name: prints
       - name: process_details
       - name: sitting_days
@@ -31,6 +33,7 @@ sources:
     description: Python-computed tables (orchestration/assets/sejm/derived).
     tables:
       - name: inquiry_texts
+      - name: print_cover_texts
       - name: inquiry_duplicates
       - name: committee_sitting_transcripts
       - name: committee_utterances

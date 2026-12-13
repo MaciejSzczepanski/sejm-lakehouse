@@ -661,3 +661,150 @@ models:
         description: >
           Sum of the club's own co-authors over group_count; divide by inquiries_group_count for the mean club co-authors per inquiry.
         data_tests: [not_null]
+
+  - name: obt_sejm__legislative_process
+    description: >
+      Grain: bill (stg_sejm__bills, submission_type BILL); PK bill_key.
+      Bills and their way through the legislative process, an accumulating snapshot: a date
+      column per milestone (from int_sejm__process_milestones), the stage reached, durations
+      between milestones, lead committee and rapporteur, and the final vote with the clubs'
+      lines. Rebuilt from the current state on every run; the model header lists the usual
+      filters.
+    columns:
+      - name: bill_key
+        data_tests: [unique, not_null]
+      - name: process_key
+        description: The bill's process (print number = process number); NULL while it has no print.
+        data_tests: [unique]
+      - name: print_number
+        description: NULL while the bill has no print (or never got one).
+      - name: initiator
+        description: >
+          applicant_type in lower case, deputies' bills split by sponsor_side:
+          deputies_coalition, deputies_opposition, deputies_mixed, deputies_unaffiliated,
+          deputies_unknown (no cover letter parsed or no signatory resolved).
+        data_tests: [not_null]
+      - name: bill_status
+        description: Status of the submission in the bills register (ACTIVE, WITHDRAWN, NOT_PROCEEDED).
+      - name: amendments_count
+        description: Author's corrections (autopoprawki) submitted to the bill.
+        data_tests: [not_null]
+      - name: is_considered_jointly
+        description: Considered together with other prints (prints_considered_jointly of the process).
+      - name: eli
+        description: ELI of the published act, once published.
+      - name: current_stage
+        description: >
+          The farthest step reached; for a closed bill its outcome. awaiting_print,
+          awaiting_referral (has a print, not referred to I reading: the freezer),
+          awaiting_first_reading, in_committee, second_reading, at_senate,
+          after_senate_position, at_president, at_tribunal, vetoed (no override vote yet),
+          signed, rejected, veto_upheld, withdrawn, not_proceeded.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - awaiting_print
+                  - awaiting_referral
+                  - awaiting_first_reading
+                  - in_committee
+                  - second_reading
+                  - at_senate
+                  - after_senate_position
+                  - at_president
+                  - at_tribunal
+                  - vetoed
+                  - signed
+                  - rejected
+                  - veto_upheld
+                  - withdrawn
+                  - not_proceeded
+      - name: outcome
+        description: enacted, rejected, veto_upheld, withdrawn or not_proceeded; NULL while open.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [enacted, rejected, veto_upheld, withdrawn, not_proceeded]
+      - name: is_open
+        description: No outcome yet. A vetoed bill or one at the Tribunal counts as open.
+        data_tests: [not_null]
+      - name: as_of_date
+        description: Build date; days_since_last_activity is counted to it.
+      - name: receipt_date
+        data_tests: [not_null]
+      - name: first_reading_venue
+        description: committee or plenary.
+      - name: sejm_closure_date
+        description: >
+          closure_date of the process: the day the Sejm passed (or rejected) the bill, not the
+          end of its way.
+      - name: lifecycle_end_date
+        description: >
+          Day the bill reached its outcome: signature, rejection (sejm_closure_date),
+          withdrawal, the failed override vote. NULL while open and for not_proceeded.
+      - name: last_activity_date
+        description: Latest stage date of the process, milestone or not.
+      - name: print_date
+        description: >
+          Delivery date of the print to the deputies; often later than the referral to I
+          reading, so not a start for durations other than days_receipt_to_print.
+      - name: days_receipt_to_referral
+        description: Days from receipt to the referral to I reading (the freezer).
+      - name: days_in_committee
+        description: Days from I reading to the committee's report.
+      - name: days_at_president
+        description: Days from the bill reaching the President to signature, veto or referral to the Tribunal.
+      - name: days_since_last_activity
+        description: For open bills, days from the latest stage (or receipt) to as_of_date.
+      - name: sponsor_parse_status
+        description: >
+          Deputies' bills only: parse_status of the print's cover letter (ok, not_found,
+          no_end_marker = list may be cut short, ...); NULL when it was not fetched (yet).
+      - name: signatories_count
+        description: Deputies who signed the bill (cover letter of the print).
+      - name: sponsor_clubs
+        description: Clubs of the signatories on the receipt day, the one with most signatures first.
+      - name: sponsor_main_club_share
+        description: Share of the signatures from sponsor_main_club_id.
+      - name: sponsor_club_mix
+        description: single_club or multi_club (int_sejm__print_sponsors).
+      - name: sponsor_side
+        description: >
+          Deputies' bills: coalition, opposition, mixed (both sides signed) or unaffiliated
+          (only deputies outside any club); NULL when not known (int_sejm__print_sponsors,
+          seed coalition_clubs).
+      - name: referred_committee_codes
+        description: >
+          Committees the bill was referred to for I reading (or after it, when read at a
+          sitting), in API order; referrals to the plenary (code Sejm) left out. Several
+          committees mostly work as a joint committee, so none is the lead one.
+      - name: referred_committee_names
+        description: Names of referred_committee_codes, in the same order.
+      - name: referred_committees_count
+        description: Length of referred_committee_codes; NULL while not referred to a committee.
+      - name: rapporteur_deputy_key
+        description: Rapporteur of the committee's report after I reading, as stg_sejm__deputies.deputy_key.
+      - name: rapporteur_club_id
+        description: The rapporteur's club on the report date.
+      - name: committee_proposal
+        description: The committee's recommendation, e.g. uchwalić projekt ustawy bez poprawek.
+      - name: third_reading_voting_key
+        description: >
+          The final vote. Its counts and club lines are NULL while the voting day is not loaded
+          into raw.voting_day yet.
+      - name: final_vote_clubs_for
+        description: >
+          Clubs whose majority of present deputies voted YES (int_sejm__club_voting_line), a
+          sorted list of club ids - the club's present id (int_sejm__voting_club_ids), as in
+          sponsor_clubs, not its name of the day. [] when no club did, NULL while the bill
+          has no final vote (or its day is not loaded). Search with
+          list_contains(final_vote_clubs_for, 'PiS'), count clubs per row with unnest.
+      - name: final_vote_clubs_against
+        description: As final_vote_clubs_for, for NO.
+      - name: final_vote_clubs_abstained
+        description: As final_vote_clubs_for, for ABSTAIN.
+      - name: final_vote_clubs_split
+        description: As final_vote_clubs_for, for clubs where no option has a majority.
+      - name: has_senate_amendments
+        description: The Senate proposed amendments.

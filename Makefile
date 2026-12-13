@@ -85,7 +85,7 @@ env-check:
 # to it - from a container, as they are root-owned.
 data-perms:
 	@docker run --rm -v "$(CURDIR)/data:/data" -v "$(CURDIR)/transform:/transform" postgres:17 \
-		sh -c 'chown -R $(HOST_UID):$(HOST_GID) /data/dagster /data/ducklake && \
+		sh -c 'chown -R $(HOST_UID):$(HOST_GID) /data/dagster /data/ducklake /data/landing && \
 			find /transform -maxdepth 1 -name "*.concurrent-update-lock" \
 				-exec chown $(HOST_UID):$(HOST_GID) {} +'
 

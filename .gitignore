@@ -25,13 +25,15 @@ orchestration/dagster_home/history/
 orchestration/dagster_home/compute_logs/
 
 # Docker Compose bind-mounted data (Postgres, Dagster runtime state, DuckLake Parquet
-# files) - the folders themselves are tracked via .gitkeep, but their contents are not.
+# files, landing zone of downloaded source files) - the folders themselves are tracked via .gitkeep, but their contents are not.
 data/postgres/*
 data/dagster/*
 data/ducklake/*
+data/landing/*
 !data/postgres/.gitkeep
 !data/dagster/.gitkeep
 !data/ducklake/.gitkeep
+!data/landing/.gitkeep
 drafts/
 *.log
 .ruff_cache/

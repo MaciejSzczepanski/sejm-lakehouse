@@ -554,3 +554,271 @@ models:
           - accepted_values:
               arguments:
                 values: [api, votes]
+
+  - name: int_sejm__process_stages
+    description: >
+      Grain: (process_key, stage_position, sub_stage_position); PK process_stage_key.
+      Stages of the legislative processes unnested from stg_sejm__process_details.stages, one
+      row per stage (stage_level 1) and per sub-stage (stage_level 2: Referral,
+      CommitteeReport, PublicHearing, Voting nested under a stage). Fields specific to a
+      stage type are NULL on the others, see the model header.
+    columns:
+      - name: process_stage_key
+        description: Surrogate PK of `(process_key, stage_position, sub_stage_position)`.
+        data_tests: [unique, not_null]
+      - name: process_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__process_details')
+                field: process_key
+      - name: stage_level
+        description: 1 for a stage, 2 for a sub-stage (an entry of the stage's children).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2]
+      - name: stage_position
+        description: >
+          1-based position of the stage in the process, in API order; for a sub-stage the
+          position of its parent stage.
+        data_tests: [not_null]
+      - name: sub_stage_position
+        description: 1-based position of the sub-stage within its stage; NULL for stages.
+      - name: parent_stage_type
+        description: stage_type of the enclosing stage; NULL for stages.
+      - name: stage_type
+        description: >
+          API stageType, e.g. Start, ReadingReferral, SejmReading, CommitteeWork,
+          SenatePosition, ToPresident, PresidentSignature, End; sub-stages Referral,
+          CommitteeReport, PublicHearing, Voting. NULL on some stages named
+          "Rozpatrywanie na forum Sejmu".
+      - name: stage_name
+        description: Polish label of the stage as published.
+        data_tests: [not_null]
+      - name: stage_date
+        description: NULL on most End stages and some Start / CommitteeWork stages.
+      - name: sub_stages_count
+        description: Number of sub-stages of a stage; NULL for sub-stages and for stages without any.
+      - name: decision
+        description: Outcome of a SejmReading, e.g. uchwalono, odrzucono.
+      - name: senate_position
+        description: SenatePosition outcome, e.g. nie wniósł poprawek, wniósł poprawki.
+      - name: text_after_third_reading_url
+        description: Link to the bill text after the third reading (API textAfter3).
+      - name: is_omitted_inconsistent
+        description: API omittedInconsistent on PresidentSignature.
+      - name: committee_code
+        description: Committee a Referral sends the bill to; NULL e.g. for a referral to first reading in the Sejm.
+      - name: referral_type
+        description: Referral type, e.g. NORMAL, ADDITIONAL, OPINION, WITHDRAWAL.
+      - name: proposal
+        description: The committee's recommendation in a CommitteeReport, e.g. uchwalić projekt ustawy bez poprawek.
+      - name: rapporteur_deputy_id
+        description: The rapporteur's number in the term (API MP id), as in stg_sejm__deputies.
+      - name: rapporteur_deputy_key
+        description: Same as stg_sejm__deputies.deputy_key.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__deputies')
+                field: deputy_key
+      - name: voting_key
+        description: >
+          Key of the voting of a Voting sub-stage, as stg_sejm__votings.voting_key (which
+          leaves out quorum votings).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__votings')
+                field: voting_key
+              config:
+                severity: warn
+
+  - name: int_sejm__process_milestones
+    description: >
+      Grain: process; PK process_key.
+      Milestones of each legislative process (all document types), pivoted from
+      int_sejm__process_stages through the seed process_stage_milestones. `<milestone>_date`
+      is the first date the process reached the milestone; NULL when it has not (yet).
+    columns:
+      - name: process_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__process_details')
+                field: process_key
+      - name: submitted_date
+        description: Start stage; NULL on a few processes the API gives no date.
+      - name: committee_work_date
+        description: Start of committee work after I reading (for resolutions, "Rozpatrywanie w komisjach").
+      - name: committee_report_date
+        description: The committee's report after I reading; later reports (after II reading, on the Senate's amendments) are not milestones.
+      - name: end_date
+        description: Set only on withdrawn processes, the API leaves the End stage undated otherwise; use closure_date.
+      - name: first_reading_venue
+        description: Where I reading was referred to.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [committee, plenary]
+      - name: first_readings_count
+        description: Number of I reading stages (up to 2, e.g. a process read again).
+      - name: second_readings_count
+        description: Number of II reading stages (up to 2).
+      - name: third_reading_decision
+        description: Decision of III reading, e.g. uchwalono.
+      - name: third_reading_voting_key
+        description: >
+          The final vote, as stg_sejm__votings.voting_key. Processes are loaded more often
+          than voting days, so the latest votes can be missing there for a while (warn).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__votings')
+                field: voting_key
+              config:
+                severity: warn
+      - name: senate_position
+        description: e.g. nie wniósł poprawek, wniósł poprawki.
+      - name: veto_consideration_voting_key
+        description: The vote on overriding the President's veto, as stg_sejm__votings.voting_key.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__votings')
+                field: voting_key
+              config:
+                severity: warn
+      - name: end_outcome
+        description: Name of the End stage.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Uchwalono, Odrzucono, Wycofano, nie uchwalona ponownie po wecie Prezydenta]
+      - name: last_activity_date
+        description: Latest stage date of the process, milestone or not.
+
+  - name: int_sejm__club_voting_line
+    description: >
+      Grain: (voting_key, club); PK voting_club_key.
+      How each club voted in each voting: vote counts and shares of its top option, with and
+      without the absent, and the club's line by four rules (majority / most votes, with /
+      without the absent; no_line on a tie or without a majority).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [voting_key, club_id]
+    columns:
+      - name: voting_club_key
+        data_tests: [unique, not_null]
+      - name: club
+        description: The club's name of the day, as reported with the vote.
+        data_tests: [not_null]
+      - name: club_id
+        description: >
+          The club's id over time (int_sejm__voting_club_ids): the present one, as
+          int_sejm__deputy_club_periods.club_id - one club is one id across renames.
+        data_tests: [not_null]
+
+  - name: int_sejm__voting_club_ids
+    description: >
+      Grain: (term, club); PK voting_club_id_key.
+      The club id over time (int_sejm__deputy_club_periods.club_id, the club's present id)
+      of each club name in the votes, which is the name of the day (Polska2050-TD ->
+      Polska2050, PSL -> PSL-TD, Nowa_Lewica -> Lewica, Republikanie -> Demokracja). Worked
+      out from the clubs the deputies voting under the name were in that day, no list kept
+      by hand; see the model header.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [term, club]
+    columns:
+      - name: voting_club_id_key
+        data_tests: [unique, not_null]
+      - name: club
+        description: The club's name in the votes (int_sejm__deputy_voting.club).
+        data_tests: [not_null]
+      - name: club_id
+        data_tests: [not_null]
+      - name: club_id_share
+        description: >
+          Share of the votes under the name cast by deputies in club_id that day; below 1 only
+          by deputies switching clubs on a voting day.
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0.95"
+              config:
+                severity: warn
+
+  - name: int_sejm__print_signatories
+    description: >
+      Grain: (term, print_number, signatory_position); PK print_signatory_key.
+      Deputies who signed the cover letter of a deputies' bill or draft resolution, resolved
+      to deputies, with their club on the receipt day and the club's side.
+    columns:
+      - name: print_signatory_key
+        data_tests: [unique, not_null]
+      - name: name_label
+        description: The name as printed in the letter.
+        data_tests: [not_null]
+      - name: deputy_key
+        description: NULL when the name matches no deputy or several (match_method).
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: match_method
+        description: Rule of macros/resolve_deputy_names that matched.
+        data_tests: [not_null]
+      - name: receipt_date
+        description: Receipt day of the submission the print carries.
+      - name: club_id
+        description: The deputy's club on receipt_date; niez. outside any club.
+      - name: club_side
+        description: >
+          coalition when the seed coalition_clubs lists the club on receipt_date, opposition
+          for any other club; NULL for niez. and in a term without seed rows.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [coalition, opposition]
+
+  - name: int_sejm__print_sponsors
+    description: >
+      Grain: (term, print_number); PK print_sponsor_key.
+      Who stands behind a deputies' bill or draft resolution: the signatories' clubs and
+      sides, summed up as sponsor_club_mix and sponsor_side (rules in the model header).
+    columns:
+      - name: print_sponsor_key
+        data_tests: [unique, not_null]
+      - name: parse_status
+        description: As stg_sejm__print_cover_texts.parse_status.
+        data_tests: [not_null]
+      - name: sponsor_clubs
+        description: Clubs of the signatories, the one with most signatures first; niez. left out.
+      - name: main_club_id
+        description: Club with most signatures.
+      - name: main_club_share
+        description: Share of all signatures from main_club_id.
+      - name: unaffiliated_signatories_count
+        description: Resolved signatories outside any club (niez.) on the receipt day.
+      - name: sponsor_club_mix
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [single_club, multi_club]
+      - name: sponsor_side
+        description: >
+          coalition / opposition (every signatory in a club on that side, seed
+          coalition_clubs), mixed (both sides signed), unaffiliated (only deputies outside any
+          club); NULL when no signatory was resolved.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [coalition, opposition, mixed, unaffiliated]

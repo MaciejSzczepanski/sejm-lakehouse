@@ -80,6 +80,12 @@ Ograniczenia DuckLake, o których trzeba pamiętać:
 - kontenery, które piszą do `data/`, działają z UID hosta (`make up` przekazuje go do compose i przejmuje
   pliki zostawione przez starsze kontenery uruchamiane jako root).
 
+Pobrane pliki źródłowe (np. PDF-y druków poselskich) leżą poza lake, w `data/landing/`
+(`src/utils/landing.py`), zapisane raz i bez zmian. Tabele `raw` trzymają ścieżkę względem tego katalogu,
+więc kontenery montują go pod `/landing` (`LANDING_PATH`), a na hoście wystarczy domyślne
+`<repo>/data/landing`. Kroki czytające pliki (`derived.print_cover_texts`) można przeliczać bez API.
+`make db-wipe` nie rusza `data/landing/`.
+
 ```bash
 make lake-sql                   # CLI duckdb z podpiętym lake, np. `from raw.deputies limit 5;`
 ```

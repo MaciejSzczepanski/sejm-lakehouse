@@ -1,0 +1,49 @@
+stage_level,parent_stage_name,stage_type,stage_name,milestone
+1,,Start,Projekt wpłynął do Sejmu,submitted
+1,,GovermentPosition,Wpłynęło stanowisko rządu,government_position
+1,,Opinion,Opinia organizacji samorządowej,
+1,,ReadingReferral,Skierowano do I czytania w komisjach,first_reading_referral
+1,,ReadingReferral,Skierowano do I czytania na posiedzeniu Sejmu,first_reading_referral
+1,,Reading,I czytanie w komisjach,first_reading
+1,,SejmReading,I czytanie na posiedzeniu Sejmu,first_reading
+1,,CommitteeWork,Praca w komisjach po I czytaniu,committee_work
+1,,CommitteeWork,Rozpatrywanie w komisjach,committee_work
+1,,SejmReading,II czytanie na posiedzeniu Sejmu,second_reading
+1,,CommitteeWork,Praca w komisjach po II czytaniu,
+1,,CommitteeWork,Praca w komisjach w trakcie II czytania,
+1,,CommitteeWork,Praca w komisjach podczas II czytania,
+1,,SejmReading,III czytanie na posiedzeniu Sejmu,third_reading
+1,,SenatePosition,Stanowisko Senatu,senate_position
+1,,CommitteeWork,Praca w komisjach nad stanowiskiem Senatu,
+1,,SenatePositionConsideration,Rozpatrywanie na forum Sejmu stanowiska Senatu,senate_position_consideration
+1,,ToPresident,Ustawę przekazano Prezydentowi do podpisu,to_president
+1,,PresidentSignature,Prezydent podpisał ustawę,president_signature
+1,,Veto,Wniosek Prezydenta (weto),president_veto
+1,,PresidentToTribunal,Prezydent skierował ustawę do Trybunału Konstytucyjnego,president_to_tribunal
+1,,CommitteeWork,Praca w komisjach nad wnioskiem Prezydenta,
+1,,PresidentMotionConsideration,Rozpatrywanie na forum Sejmu wniosku Prezydenta,veto_consideration
+1,,End,Uchwalono,end
+1,,End,Odrzucono,end
+1,,End,Wycofano,end
+1,,End,nie uchwalona ponownie po wecie Prezydenta,end
+1,,,Rozpatrywanie na forum Sejmu,
+2,Skierowano do I czytania w komisjach,Referral,Skierowanie,
+2,Skierowano do I czytania na posiedzeniu Sejmu,Referral,Skierowanie,
+2,I czytanie na posiedzeniu Sejmu,Voting,Głosowanie,
+2,I czytanie na posiedzeniu Sejmu,Referral,Skierowanie,
+2,Praca w komisjach po I czytaniu,CommitteeReport,Sprawozdanie podkomisji,
+2,Praca w komisjach po I czytaniu,PublicHearing,Wysłuchanie publiczne,public_hearing
+2,Praca w komisjach po I czytaniu,CommitteeReport,Sprawozdanie komisji,committee_report
+2,Rozpatrywanie w komisjach,CommitteeReport,Sprawozdanie komisji,committee_report
+2,II czytanie na posiedzeniu Sejmu,Voting,Głosowanie,
+2,II czytanie na posiedzeniu Sejmu,Referral,Skierowanie,
+2,Praca w komisjach po II czytaniu,CommitteeReport,Sprawozdanie komisji,
+2,Praca w komisjach w trakcie II czytania,CommitteeReport,Sprawozdanie komisji,
+2,Praca w komisjach podczas II czytania,CommitteeReport,Sprawozdanie komisji,
+2,III czytanie na posiedzeniu Sejmu,Voting,Głosowanie,third_reading_voting
+2,Stanowisko Senatu,Referral,Skierowanie,
+2,Praca w komisjach nad stanowiskiem Senatu,CommitteeReport,Sprawozdanie komisji,
+2,Wniosek Prezydenta (weto),Referral,Skierowanie,
+2,Praca w komisjach nad wnioskiem Prezydenta,CommitteeReport,Sprawozdanie komisji,
+2,Rozpatrywanie na forum Sejmu wniosku Prezydenta,Voting,Głosowanie,veto_consideration_voting
+2,Rozpatrywanie na forum Sejmu,Referral,Skierowanie,

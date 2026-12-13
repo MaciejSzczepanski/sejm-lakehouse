@@ -72,7 +72,9 @@ def _list_markers(root: Tag) -> None:
             )
             if isinstance(first, Tag) and first.name in _BLOCK_TAGS - {"ol", "ul"}:
                 target = first
-            target.insert(0, NavigableString(f"{number}. " if lst.name == "ol" else "- "))
+            target.insert(
+                0, NavigableString(f"{number}. " if lst.name == "ol" else "- ")
+            )
             number += 1
 
 

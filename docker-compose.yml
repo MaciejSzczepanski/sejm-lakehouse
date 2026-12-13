@@ -94,6 +94,9 @@ services:
       # 1 (dev): every "Reload definitions" in the UI re-parses transform/, so new models
       # show up without `make dbt-reload`. Off by default - prod parses once per container.
       DBT_PARSE_ON_LOAD: ${DBT_PARSE_ON_LOAD:-0}
+      # Landing zone of downloaded source files (src/utils/landing.py). Tables keep paths
+      # relative to it, so unlike the lake it need not sit at the host's absolute path.
+      LANDING_PATH: /landing
     volumes:
       # Repeated from dagster-base: a service-level volumes list replaces the anchor's.
       - ./data/dagster:/dagster_data
@@ -101,6 +104,7 @@ services:
       - ./orchestration:/app/orchestration
       - ./transform:/app/transform
       - *lake-volume
+      - ./data/landing:/landing
     expose:
       - "4000"
     depends_on:

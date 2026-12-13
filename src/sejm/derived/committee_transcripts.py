@@ -78,9 +78,7 @@ TRANSCRIPT_SCHEMA = pl.Schema(
         "code": pl.String,
         "num": pl.Int64,
         "transcript_key": pl.String,
-        "committees": pl.List(
-            pl.Struct({"name": pl.String, "sitting_num": pl.Int64})
-        ),
+        "committees": pl.List(pl.Struct({"name": pl.String, "sitting_num": pl.Int64})),
         "listed_speakers": pl.List(pl.String),
         "header_text": pl.String,
         "utterances_count": pl.Int32,
@@ -145,7 +143,10 @@ _FORMER = re.compile(r"\b(?:był[ya]?|ówczesn\w*|b\.)\s*$", re.IGNORECASE)
 # Civil-service titles at the start of the label, in order: zastępca dyrektora before
 # dyrektor. Only counted with a ministry in the label (_MINISTRY).
 _CIVIL_SERVICE_FUNCTIONS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"^Zastęp(?:ca|czyni) dyrektora\b", re.IGNORECASE), "zastępca dyrektora"),
+    (
+        re.compile(r"^Zastęp(?:ca|czyni) dyrektora\b", re.IGNORECASE),
+        "zastępca dyrektora",
+    ),
     (
         re.compile(
             r"^(?:(?:p\.\s?o\.|pełniąc[ya] obowiązki)\s+)?(?:(?:wice)?dyrektor|"
@@ -154,7 +155,10 @@ _CIVIL_SERVICE_FUNCTIONS: list[tuple[re.Pattern[str], str]] = [
         ),
         "dyrektor",
     ),
-    (re.compile(r"^(?:zastęp(?:ca|czyni) )?naczelni(?:k|czka)\b", re.IGNORECASE), "naczelnik"),
+    (
+        re.compile(r"^(?:zastęp(?:ca|czyni) )?naczelni(?:k|czka)\b", re.IGNORECASE),
+        "naczelnik",
+    ),
     (
         re.compile(
             r"^(?:główn\w+ |starsz\w+ )?(?:specjalist|radc|eksper|kierowni|doradc|"
@@ -382,9 +386,7 @@ def parse_sitting_html(html: str) -> ParsedSitting:
         committees=committees,
         listed_speakers=listed_speakers,
         header_text=_normalize("\n".join(header)),
-        utterances=[
-            (label, _normalize("\n".join(parts))) for label, parts in turns
-        ],
+        utterances=[(label, _normalize("\n".join(parts))) for label, parts in turns],
     )
 
 
