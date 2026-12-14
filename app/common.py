@@ -274,7 +274,7 @@ def term_filter(available: Sequence[int] | None = None) -> int:
     return term
 
 
-# The four ways a club's line in a voting is read (int_sejm__club_voting_line):
+# The four ways a club's line in a voting is read (fct_sejm__club_voting_lines):
 # (column stem, suffix) -> label.
 LINE_KINDS: dict[tuple[str, str], str] = {
     ("majority", "_wo_absent"): "większość obecnych członków klubu",

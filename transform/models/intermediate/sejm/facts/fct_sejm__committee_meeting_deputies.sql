@@ -1,5 +1,7 @@
 -- Deputies at committee meetings, one row per (meeting, committee of the meeting, deputy).
--- A meeting is one record (transcript_key); a joint meeting has a row per committee.
+-- A meeting is one record (transcript_key); a joint meeting has a row per committee. A line of
+-- the committee's sitting at the meeting (fct_sejm__committee_sittings, meeting_committee_key);
+-- club_key is the deputy's club on the meeting date (int_sejm__deputy_club_periods).
 --
 -- The rows are a spine, not just the speakers:
 --   * every deputy who was a member of the committee on the meeting date, spoken or not -
@@ -88,6 +90,16 @@ functions AS (
     FROM {{ ref('int_sejm__committee_member_functions') }}
 ),
 
+-- club membership periods, half-open [valid_from, valid_to)
+club_periods AS (
+    SELECT
+        deputy_key,
+        club_key,
+        valid_from,
+        valid_to
+    FROM {{ ref('int_sejm__deputy_club_periods') }}
+),
+
 flagged AS (
     SELECT
         sp.transcript_key,
@@ -97,6 +109,7 @@ flagged AS (
         mc.meeting_date,
         mc.meeting_committees_count,
         f.function_type AS committee_function_type,
+        cp.club_key,
         s.labelled_outside_committee,
         coalesce(s.utterances_count, 0) AS utterances_count,
         coalesce(s.chars_count, 0) AS chars_count,
@@ -123,6 +136,11 @@ flagged AS (
             AND sp.deputy_key = f.deputy_key
             AND mc.meeting_date >= f.valid_from
             AND mc.meeting_date < f.valid_to
+    LEFT JOIN club_periods AS cp
+        ON
+            sp.deputy_key = cp.deputy_key
+            AND mc.meeting_date >= cp.valid_from
+            AND mc.meeting_date < cp.valid_to
 ),
 
 counted AS (
@@ -143,9 +161,13 @@ counted AS (
 SELECT
     {{ dbt_utils.generate_surrogate_key(['transcript_key', 'committee_code', 'deputy_key']) }}
         AS meeting_committee_deputy_key,
+    {{ dbt_utils.generate_surrogate_key(['transcript_key', 'committee_code']) }}
+        AS meeting_committee_key,
+    {{ dbt_utils.generate_surrogate_key(['term', 'committee_code']) }} AS committee_key,
     transcript_key,
     committee_code,
     deputy_key,
+    club_key,
     term,
     meeting_date,
     meeting_committees_count,

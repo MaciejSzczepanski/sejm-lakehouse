@@ -1,5 +1,5 @@
 -- Daily interpellations and written questions per club, one row per (term, club, date) that the
--- club existed (int_sejm__club_daily_size). A co-authored inquiry counts once per club that had
+-- club existed (fct_sejm__club_daily_size). A co-authored inquiry counts once per club that had
 -- at least one co-author on the receipt date, so summing across clubs overcounts cross-club
 -- inquiries (take Sejm totals from obt_sejm__inquiry). Every measure is additive across days;
 -- compute shares and means (e.g. group_authors_sum / group_count) after summing.
@@ -36,7 +36,7 @@ club_days AS (
         inferred_members_count,
         deputies_count,
         members_share
-    FROM {{ ref('int_sejm__club_daily_size') }}
+    FROM {{ ref('fct_sejm__club_daily_size') }}
 ),
 
 inquiries_stats AS (

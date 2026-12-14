@@ -3,6 +3,8 @@
 --
 --   sponsor_club_mix  single_club / multi_club, by the clubs of the resolved signatories
 --                     (deputies outside any club left out); NULL when none is in a club
+--   main_club_id      the club with most signatures; NULL on a tie of two or more clubs
+--                     (is_main_club_tied) - sponsor_clubs still lists them all
 --   sponsor_side      coalition / opposition when every signatory in a club is on that side
 --                     (seed coalition_clubs, any other club is opposition), mixed when both
 --                     sides signed, unaffiliated when only deputies outside any club did;
@@ -32,15 +34,29 @@ club_counts AS (
     GROUP BY ALL
 ),
 
+-- how many clubs share the most signatures of the print: more than one is a tie
+top_clubs AS (
+    SELECT
+        *,
+        signatories_count = max(signatories_count) OVER (PARTITION BY term, print_number)
+            AS is_top_club
+    FROM club_counts
+),
+
 clubs AS (
     SELECT
         term,
         print_number,
         list(club_id ORDER BY signatories_count DESC, club_id ASC) AS sponsor_clubs,
         count(*) AS sponsor_clubs_count,
-        arg_max(club_id, signatories_count) AS main_club_id,
+        count(*) FILTER (WHERE is_top_club) > 1 AS is_main_club_tied,
+        -- the only top club; none on a tie
+        CASE
+            WHEN count(*) FILTER (WHERE is_top_club) = 1
+                THEN any_value(club_id) FILTER (WHERE is_top_club)
+        END AS main_club_id,
         max(signatories_count) AS main_club_signatories_count
-    FROM club_counts
+    FROM top_clubs
     GROUP BY ALL
 ),
 
@@ -69,6 +85,7 @@ SELECT
     cl.sponsor_clubs,
     cl.sponsor_clubs_count,
     cl.main_club_id,
+    cl.is_main_club_tied,
     cl.main_club_signatories_count,
     {{ dbt_utils.generate_surrogate_key(['c.term', 'c.print_number']) }} AS print_sponsor_key,
     cl.main_club_signatories_count / c.signatories_count AS main_club_share,

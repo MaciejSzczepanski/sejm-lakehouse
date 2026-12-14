@@ -1,5 +1,6 @@
--- Committees and subcommittees, with the committee a subcommittee belongs to. The API lists a
--- subcommittee as a committee of its own and links it only from the parent's sub_committees.
+-- Committees and subcommittees, one row per term and committee code (committee_key), with the
+-- committee a subcommittee belongs to. The API lists a subcommittee as a committee of its own
+-- and links it only from the parent's sub_committees.
 WITH committees AS (
     SELECT
         term,

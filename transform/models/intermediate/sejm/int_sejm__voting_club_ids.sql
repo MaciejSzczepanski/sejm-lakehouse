@@ -14,8 +14,8 @@ WITH votes AS (
         dv.club,
         p.club_id,
         count(*) AS votes_count
-    FROM {{ ref('int_sejm__deputy_voting') }} AS dv
-    INNER JOIN {{ ref('int_sejm__votings') }} AS v ON dv.voting_key = v.voting_key
+    FROM {{ ref('fct_sejm__deputy_votes') }} AS dv
+    INNER JOIN {{ ref('dim_sejm__votings') }} AS v ON dv.voting_key = v.voting_key
     LEFT JOIN {{ ref('int_sejm__deputy_club_periods') }} AS p
         ON
             dv.deputy_key = p.deputy_key

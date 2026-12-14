@@ -4,7 +4,7 @@
 -- single club's row set holds all its partners.
 --
 -- A line is 'no_line' when the club split (a tie, or no option over half the votes for the
--- majority lines, see int_sejm__club_voting_line). The is_same_*_line flags are true only
+-- majority lines, see fct_sejm__club_voting_lines). The is_same_*_line flags are true only
 -- when both clubs had a line and it was the same; has_both_*_lines marks the votings where
 -- the comparison makes sense - the denominator of the agreement shares.
 WITH club_line AS (
@@ -17,7 +17,7 @@ WITH club_line AS (
         voting_line_majority_wo_absent,
         voting_line_most_votes,
         voting_line_most_votes_wo_absent
-    FROM {{ ref("sejm", "int_sejm__club_voting_line") }}
+    FROM {{ ref("sejm", "fct_sejm__club_voting_lines") }}
 ),
 
 dates AS (
@@ -28,7 +28,7 @@ dates AS (
         day,
         day_of_week,
         day_name
-    FROM {{ ref("sejm", "int__dates") }}
+    FROM {{ ref("sejm", "dim__dates") }}
 ),
 
 votings AS (
@@ -46,17 +46,18 @@ votings AS (
         v.description,
         v.topic,
         {{ date_columns('d', 'voting') | indent(8) }}
-    FROM {{ ref("sejm", "int_sejm__votings") }} AS v
+    FROM {{ ref("sejm", "dim_sejm__votings") }} AS v
     LEFT JOIN dates AS d ON v.voted_date = d.date
 ),
 
--- club names from the API's club list; NULL for clubs it no longer lists
+-- club names from the API's club list (dim_sejm__clubs); NULL for clubs it no longer lists.
+-- Joined on the club's name of the day, as reported with the votes.
 clubs AS (
     SELECT
         term,
         club_id,
         club_name
-    FROM {{ ref("sejm", "stg_sejm__clubs") }}
+    FROM {{ ref("sejm", "dim_sejm__clubs") }}
 ),
 
 pairs AS (

@@ -1,16 +1,17 @@
 -- Size of each club and circle (koło) per day, one row per (term, club, date) with at least one
--- member - the denominator for per-deputy rates. Counted from int_sejm__deputy_club_periods,
--- so a renamed club is one club_id over time; over a range of days, the average size is
--- sum(members_count) / number of days (club-days, not the size on one day).
+-- member - a periodic snapshot fact, the denominator for per-deputy rates. Counted from
+-- int_sejm__deputy_club_periods, so a renamed club is one club_id over time; over a range of
+-- days, the average size is sum(members_count) / number of days (club-days, not the size on
+-- one day).
 --
 -- Days run to today; an ended term to its end date (periods are cut there). On the first day
 -- of a term the previous one is already over, so days of two terms never overlap.
-{{ config(materialized='table') }}
 
 WITH periods AS (
     SELECT
         term,
         club_id,
+        club_key,
         club_name,
         valid_from,
         valid_to,
@@ -20,13 +21,14 @@ WITH periods AS (
 
 dates AS (
     SELECT date
-    FROM {{ ref('int__dates') }}
+    FROM {{ ref('dim__dates') }}
 ),
 
 members AS (
     SELECT
         p.term,
         p.club_id,
+        p.club_key,
         p.club_name,
         d.date,
         count(*) AS members_count,
@@ -38,7 +40,7 @@ members AS (
         ON
             p.valid_from <= d.date
             AND p.valid_to > d.date
-    GROUP BY p.term, p.club_id, p.club_name, d.date
+    GROUP BY p.term, p.club_id, p.club_key, p.club_name, d.date
 ),
 
 totals AS (
@@ -54,6 +56,7 @@ SELECT
     {{ dbt_utils.generate_surrogate_key(['term', 'club_id', 'date']) }} AS club_day_key,
     term,
     club_id,
+    club_key,
     club_name,
     date,
     members_count,

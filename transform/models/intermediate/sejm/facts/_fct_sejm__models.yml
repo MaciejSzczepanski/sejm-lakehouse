@@ -1,0 +1,541 @@
+version: 2
+
+# Facts of the star schema in int: events and measurements at a stated grain, with keys of the
+# dimensions (../dimensions) and of their parent fact, where they are its lines. A deputy's club
+# on the day of the event is resolved here, as a club key (int_sejm__deputy_club_periods). The
+# relationships tests below are the joins of the marts. Tables (fct_sejm__deputy_votes is a view
+# over two incremental tables), rebuilt in full on every run.
+models:
+  - name: fct_sejm__deputy_votes
+    description: >
+      Grain: (voting_key, deputy_key).
+      Votes of deputies, one row per (voting, deputy), ELECTRONIC and ON_LIST votings
+      together. A view over the incremental tables int_sejm__deputy_voting_electronic and
+      int_sejm__deputy_voting_list, where the keys are tested.
+    columns:
+      - name: voting_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__votings')
+                field: voting_key
+      - name: deputy_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: club
+        description: >
+          The club's name of the day as reported with the vote (e.g. KO, PiS, niez.) - a
+          label; int_sejm__voting_club_ids maps it to the club's id over time.
+      - name: vote
+        description: >
+          YES / NO / ABSTAIN / ABSENT for ELECTRONIC votings; for ON_LIST votings the
+          comma-separated chosen option indexes, AGAINST_ALL or ABSENT.
+      - name: sitting_day_key
+        description: Incremental bookkeeping (macros/unprocessed_sitting_days.sql).
+      - name: loaded_at
+        description: Incremental bookkeeping - when the sitting day's votes were loaded.
+
+  - name: fct_sejm__club_voting_lines
+    description: >
+      Grain: (voting_key, club); PK voting_club_key.
+      How each club voted in each voting: vote counts and shares of its top option, with and
+      without the absent, and the club's line by four rules (majority / most votes, with /
+      without the absent; no_line on a tie or without a majority).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [voting_key, club_id]
+    columns:
+      - name: voting_club_key
+        data_tests: [unique, not_null]
+      - name: voting_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__votings')
+                field: voting_key
+      - name: club
+        description: The club's name of the day, as reported with the vote.
+        data_tests: [not_null]
+      - name: club_id
+        description: >
+          The club's id over time (int_sejm__voting_club_ids): the present one, as
+          dim_sejm__clubs.club_id - one club is one id across renames.
+        data_tests: [not_null]
+      - name: club_key
+        description: The club, `(term, club_id)`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+
+  - name: fct_sejm__statements
+    description: >
+      Grain: statement; PK statement_key.
+      Plenary statements with the speaker, interruptions by the presiding officer and others,
+      heckling and the room's reactions, one row per statement - the old n_prowadzacy_break
+      and reaction counts of the drafts. Interjection counts are those in the statement
+      speaker's own turns. Statement 0 (is_proceedings_record) has no speaker: filter it out
+      for deputies' speeches.
+    columns:
+      - name: statement_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_sejm__statements')
+                field: statement_key
+      - name: sitting_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__sittings')
+                field: sitting_key
+      - name: sitting_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim__dates')
+                field: date
+      - name: is_proceedings_record
+        data_tests: [not_null]
+      - name: speaker_deputy_key
+        description: The speaker as a deputy, by member_id; NULL for non-deputies and statement 0.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: speaker_club_key
+        description: The speaker's club on the sitting day; NULL when not a deputy or in no club.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: duration_seconds
+        description: >
+          From started_at to ended_at; NULL when the end is unknown (stg_sejm__statements
+          drops an API end before the start).
+      - name: speaker_turns_count
+        description: Turns of the statement speaker - 1 plus one per resumption after an interruption.
+        data_tests: [not_null]
+      - name: presiding_interruptions_count
+        description: Woven-in turns of the Sejm presidium (the presiding officer cutting in).
+        data_tests: [not_null]
+      - name: other_interruptions_count
+        description: Woven-in turns of anyone else (e.g. a minister answering back).
+        data_tests: [not_null]
+      - name: presiding_deputy_key
+        description: >
+          The presiding officer who gave the floor - their turn in statement 0 precedes the
+          statement's link there (stg_sejm__statement_utterances.linked_statement_numbers);
+          without a link, the presidium member with the most woven-in turns. NULL for
+          statement 0 and unspoken texts.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: speech_char_count
+        description: Characters of the speaker's own words (speech_text of their turns).
+        data_tests: [not_null]
+      - name: speech_tokens_count
+        description: Words of the speaker's own words (speech_text of their turns).
+        data_tests: [not_null]
+      - name: verbal_interjections_count
+        data_tests: [not_null]
+      - name: deputy_interjections_count
+        description: Verbal interjections by a named deputy.
+        data_tests: [not_null]
+      - name: audience_interjections_count
+        description: Verbal interjections of the room, the gallery or a group ("Głos z sali").
+        data_tests: [not_null]
+      - name: interjecting_deputies_count
+        description: Distinct deputies who interjected.
+        data_tests: [not_null]
+      - name: applause_count
+        data_tests: [not_null]
+      - name: bell_count
+        description: The Marshal's bell - mostly the speaking time is up.
+        data_tests: [not_null]
+      - name: commotion_count
+        description: Notes of noise or commotion in the chamber.
+        data_tests: [not_null]
+      - name: laughter_count
+        data_tests: [not_null]
+      - name: microphone_off_count
+        description: The presiding officer switched the speaker's microphone off.
+        data_tests: [not_null]
+
+  - name: fct_sejm__statement_interjections
+    description: >
+      Grain: transcriber's note; PK interjection_key.
+      Transcriber's notes of plenary statements - heckling, reactions of the room,
+      procedural notes - with the interjecting deputy resolved and the speaker of the turn
+      they hit, one row per note: who interrupts whom and how the room reacts. A line of its
+      statement (fct_sejm__statements); both sides' clubs are those of the sitting day.
+    columns:
+      - name: interjection_key
+        data_tests: [unique, not_null]
+      - name: utterance_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_sejm__statement_utterances_enriched')
+                field: utterance_key
+      - name: statement_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_sejm__statements')
+                field: statement_key
+      - name: sitting_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__sittings')
+                field: sitting_key
+      - name: event_types
+        description: List of tags (see stg_sejm__statement_interjections.event_types).
+      - name: interjector_type
+        description: Verbal notes only - deputy, sejm_presidium, government, audience or other.
+      - name: interjector_deputy_key
+        description: Interjecting deputy or presidium member, resolved by name; NULL otherwise.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: interjector_club_key
+        description: Club of the interjecting deputy on the sitting day.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: interrupted_label
+        description: Label of the turn the note is in, as written in the record.
+      - name: interrupted_deputy_key
+        description: Deputy of the turn the note is in - heckled, or reacted to.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: interrupted_club_key
+        description: Club of that deputy on the sitting day.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: interrupted_is_statement_speaker
+        description: The note is in the statement speaker's own turn, not a woven-in one.
+        data_tests: [not_null]
+      - name: relative_position
+        description: Position of the note within the turn text, 0 (start) to 1 (end).
+
+  - name: fct_sejm__committee_sittings
+    description: >
+      Grain: (transcript_key, committee_code); PK meeting_committee_key.
+      Committee sittings with a published record, one row per (meeting, committee of the
+      meeting) - a joint meeting is one sitting of each of its committees. members_* and
+      outside_* are the committee's own (membership on the meeting date); utterances_*,
+      chars, tokens and duration describe the whole meeting and repeat on every committee
+      row of a joint meeting (is_meeting_row picks one row per meeting).
+    columns:
+      - name: meeting_committee_key
+        description: Surrogate PK of `(transcript_key, committee_code)`.
+        data_tests: [unique, not_null]
+      - name: committee_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__committees')
+                field: committee_key
+      - name: meeting_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim__dates')
+                field: date
+      - name: committee_sitting_number
+        description: The committee's sitting number for the meeting.
+        data_tests: [not_null]
+      - name: meeting_duration
+        description: ended_at - started_at; NULL when the API gives no end time (end = start).
+      - name: is_meeting_row
+        description: One row per meeting (the row of its first committee by code).
+        data_tests: [not_null]
+      - name: members_count
+        description: Members of the committee on the meeting date - the denominator of activity rates.
+        data_tests: [not_null]
+      - name: utterances_count
+        description: All speaker turns of the meeting (whole meeting).
+        data_tests: [not_null]
+
+  - name: fct_sejm__committee_meeting_deputies
+    description: >
+      Grain: (transcript_key, committee_code, deputy_key); PK meeting_committee_deputy_key.
+      Deputies at committee meetings, one row per (meeting, committee of the meeting,
+      deputy): every member of the committee on the meeting date (spoken or not) and every
+      deputy who spoke, against each committee of the meeting. Speeches at joint meetings
+      are attributed by membership on the meeting date. A line of the committee's sitting
+      (fct_sejm__committee_sittings).
+    columns:
+      - name: meeting_committee_deputy_key
+        description: Surrogate PK of `(transcript_key, committee_code, deputy_key)`.
+        data_tests: [unique, not_null]
+      - name: meeting_committee_key
+        description: The committee's sitting at the meeting, `(transcript_key, committee_code)`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_sejm__committee_sittings')
+                field: meeting_committee_key
+      - name: committee_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__committees')
+                field: committee_key
+      - name: deputy_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: club_key
+        description: The deputy's club on the meeting date; NULL when in none.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: is_committee_member
+        description: Member of this committee on the meeting date.
+        data_tests: [not_null]
+      - name: member_of_meeting_committees_count
+        description: Number of the meeting's committees the deputy is a member of.
+        data_tests: [not_null]
+      - name: committee_function_type
+        description: Function in this committee on the meeting date; NULL for non-members.
+      - name: participation_type
+        description: >
+          member (of this committee), member_of_joint_committee (of another committee of the
+          joint meeting only) or outside (of none of the meeting's committees).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [member, member_of_joint_committee, outside]
+      - name: utterances_count
+        description: Turns of the deputy in the whole record (repeated on every committee row).
+        data_tests: [not_null]
+      - name: labelled_outside_committee
+        description: The record labelled the deputy "spoza składu"; NULL when they didn't speak.
+      - name: is_deputy_meeting_row
+        description: >
+          One row per (meeting, deputy), on a committee they are a member of if any. Filter
+          on it for deputy-level totals.
+        data_tests: [not_null]
+      - name: committee_attribution_weight
+        description: >
+          Share of the deputy's presence attributed to this committee, summing to 1 per
+          (meeting, deputy); 0 on member_of_joint_committee rows.
+        data_tests: [not_null]
+
+  - name: fct_sejm__inquiries
+    description: >
+      Grain: (kind, term, inquiry_number); PK inquiry_key.
+      Interpellations and written questions, one row per inquiry, with the parsed text and
+      the replies summed up. The authors are its lines, fct_sejm__inquiry_authors.
+    columns:
+      - name: inquiry_key
+        data_tests: [unique, not_null]
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [interpellation, written_question]
+      - name: receipt_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim__dates')
+                field: date
+      - name: author_ids
+        description: JSON array of the authors' deputy ids as strings, in the API's order.
+      - name: answers_count
+        description: Replies that are answers (prolongations - requests for more time - not counted).
+        data_tests: [not_null]
+      - name: days_to_first_answer
+        description: Days from sending the inquiry to the recipient to the first answer.
+
+  - name: fct_sejm__inquiry_authors
+    description: >
+      Grain: (kind, term, inquiry_number, deputy_id); PK inquiry_author_key.
+      Authors of interpellations and written questions, one row per (inquiry, author), with
+      the author's club on the receipt date and the templated-copy flag (per author).
+      author_weight shares an inquiry among its co-authors.
+    columns:
+      - name: inquiry_author_key
+        description: Surrogate PK of the row; same as stg_sejm__inquiry_duplicates.
+        data_tests: [unique, not_null]
+      - name: inquiry_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_sejm__inquiries')
+                field: inquiry_key
+      - name: deputy_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: club_key
+        description: The author's club on the receipt date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: club_day_key
+        description: That club on that day, `(term, club_id, date)` of fct_sejm__club_daily_size.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_sejm__club_daily_size')
+                field: club_day_key
+      - name: author_position
+        description: Place of the author in the API's list of authors, from 1.
+        data_tests: [not_null]
+      - name: is_duplicate
+        description: >
+          A templated copy - the same author filed a nearly identical text the same day
+          (stg_sejm__inquiry_duplicates); false for originals and for inquiries not compared yet.
+        data_tests: [not_null]
+      - name: is_inquiry_row
+        description: One row per inquiry (its first author).
+        data_tests: [not_null]
+      - name: author_weight
+        description: 1 / authors_count; sums to 1 per inquiry.
+        data_tests: [not_null]
+
+  - name: fct_sejm__club_daily_size
+    description: >
+      Grain: (term, club_id, date); PK club_day_key.
+      Members of each club and circle per day, one row per (term, club, date) with at least
+      one member, from int_sejm__deputy_club_periods - a periodic snapshot. Days run to
+      today, for an ended term to its end. The average size over a range of days is
+      sum(members_count) / days.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "deputies_count <= 460"
+    columns:
+      - name: club_day_key
+        data_tests: [unique, not_null]
+      - name: club_id
+        data_tests: [not_null]
+      - name: club_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim__dates')
+                field: date
+      - name: club_name
+        description: Full name of the club; NULL for clubs only the votes know (Kukiz15).
+      - name: members_count
+        data_tests: [not_null]
+      - name: inferred_members_count
+        description: >
+          Members whose period is inferred from their votes (period_source votes) - the day
+          they joined or left is known only to the gap between two sitting days.
+        data_tests: [not_null]
+      - name: deputies_count
+        description: Deputies in any club or circle that day, unaffiliated ones (niez.) included.
+        data_tests: [not_null]
+      - name: members_share
+        description: members_count / deputies_count.
+
+  - name: fct_sejm__bills
+    description: >
+      Grain: bill (stg_sejm__bills, submission_type BILL); PK bill_key.
+      Bills and their way through the legislative process - an accumulating snapshot fact: a
+      date column per milestone (int_sejm__process_milestones), the stage reached, the
+      outcome, lags between milestones in days, the sponsors of deputies' bills, the
+      committee work and the final vote with the clubs' lines. Rebuilt from the current
+      state on every run; the columns are documented on obt_sejm__legislative_process.
+    columns:
+      - name: bill_key
+        data_tests: [unique, not_null]
+      - name: process_key
+        description: The bill's process (print number = process number); NULL while it has no print.
+        data_tests: [unique]
+      - name: rapporteur_deputy_key
+        description: Rapporteur of the committee's report after I reading.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__deputies')
+                field: deputy_key
+      - name: rapporteur_club_key
+        description: The rapporteur's club on the report date.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
+      - name: third_reading_voting_key
+        description: >
+          The final vote. Processes are loaded more often than voting days, so the latest
+          votes can be missing from dim_sejm__votings for a while (warn).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__votings')
+                field: voting_key
+              config:
+                severity: warn
+      - name: veto_consideration_voting_key
+        description: The vote on overriding the President's veto.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__votings')
+                field: voting_key
+              config:
+                severity: warn

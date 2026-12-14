@@ -1,0 +1,121 @@
+version: 2
+
+# Dimensions of the star schema in int: the entities the facts (../facts) point to with a key.
+# Small tables, rebuilt in full on every run. The marts join them to the facts.
+models:
+  - name: dim__dates
+    description: >
+      Grain: day; PK date.
+      The calendar from 2019-10-01 to today: the date dimension of every fact with a date,
+      a role-playing one (sitting, voting, meeting, receipt date). Marts take its columns
+      through macros/date_columns.sql.
+    columns:
+      - name: date
+        data_tests: [unique, not_null]
+      - name: day_of_week
+        description: 0 = Sunday.
+
+  - name: dim_sejm__deputies
+    description: >
+      Grain: (term, deputy_id); PK deputy_key.
+      Deputies of each term with their attributes as they stand now: a type 1 dimension, the
+      latest snapshot of the API's deputy list overwrites them (raw.deputies keeps every
+      snapshot). The club on the day of an event is not an attribute here but the fact's
+      club_key (int_sejm__deputy_club_periods).
+    columns:
+      - name: deputy_key
+        description: Surrogate PK of `(term, deputy_id)`, as in stg_sejm__deputies.
+        data_tests: [unique, not_null]
+      - name: deputy_id
+        description: The deputy's number in the term (API MP id).
+        data_tests: [not_null]
+      - name: deputy_name
+        description: First and last name.
+        data_tests: [not_null]
+      - name: deputy_name_sortable
+        description: Last name first, for sorting.
+      - name: current_club_id
+        description: The deputy's club now (latest snapshot), not on the day of an event.
+      - name: is_deputy_active
+        description: Mandate active now.
+        data_tests: [not_null]
+      - name: inactive_cause
+        description: Why the mandate ended (e.g. Zrzeczenie, Zgon); NULL while active.
+      - name: mandate_end_description
+        description: Description of the mandate end (API waiverDesc).
+      - name: number_of_votes
+        description: Votes the deputy got in the election.
+
+  - name: dim_sejm__clubs
+    description: >
+      Grain: (term, club_id); PK club_key.
+      Clubs and circles (koła) of each term: every club id the models use - the API's club
+      list, the deputies' club periods and the votes - so that a fact's club_key always finds
+      its club. niez. (deputies outside any club) and the clubs no snapshot caught (Kukiz15,
+      the clubs of term 9) are not listed and have no name. A renamed club is one id over
+      time, the one the API gives it now.
+    columns:
+      - name: club_key
+        description: Surrogate PK of `(term, club_id)`, as stg_sejm__clubs.club_key.
+        data_tests: [unique, not_null]
+      - name: club_id
+        description: The club's id over time, its present short name (KO, PiS, Polska2050, niez.).
+        data_tests: [not_null]
+      - name: club_name
+        description: Full name from the API's club list; NULL for clubs it does not list.
+      - name: is_listed
+        description: >
+          In the API's club list (stg_sejm__clubs); false for niez. and the clubs only the
+          club periods or the votes know.
+        data_tests: [not_null]
+      - name: first_seen_date
+        description: First club-list snapshot with the club; NULL when not listed.
+      - name: last_seen_date
+        description: Last club-list snapshot with the club; NULL when not listed.
+      - name: is_current
+        description: >
+          In the latest club-list snapshot of the term: the club exists now (or did at the end
+          of the term). NULL when not listed.
+
+  - name: dim_sejm__committees
+    description: >
+      Grain: (term, committee_code); PK committee_key.
+      Committees and subcommittees, with the committee a subcommittee belongs to.
+    columns:
+      - name: committee_key
+        description: Surrogate PK of `(term, committee_code)`.
+        data_tests: [unique, not_null]
+      - name: committee_name
+        data_tests: [not_null]
+      - name: parent_committee_code
+        description: Committee of a subcommittee; NULL for committees.
+      - name: is_subcommittee
+        data_tests: [not_null]
+
+  - name: dim_sejm__sittings
+    description: >
+      Grain: (term, sitting_number); PK sitting_key.
+      Sittings of the Sejm. The planned sittings the API lists without a number (0) are left
+      out.
+    columns:
+      - name: sitting_key
+        description: Surrogate PK of `(term, sitting_number)`.
+        data_tests: [unique, not_null]
+      - name: sitting_number
+        data_tests: [not_null]
+      - name: sitting_title
+        description: Title of the sitting as the API gives it.
+
+  - name: dim_sejm__votings
+    description: >
+      Grain: voting; PK voting_key.
+      Votings of the Sejm: when, at which sitting, what was voted on, the kind of voting and
+      the majority it needed. The descriptive side of fct_sejm__deputy_votes and
+      fct_sejm__club_voting_lines.
+    columns:
+      - name: voting_key
+        description: Surrogate PK of `(term, sitting_number, sitting_day_number, voting_number)`, as in stg_sejm__votings.
+        data_tests: [unique, not_null]
+      - name: voted_date
+        description: Day of the voting (voted_at as a date), for dim__dates.
+        data_tests: [not_null]

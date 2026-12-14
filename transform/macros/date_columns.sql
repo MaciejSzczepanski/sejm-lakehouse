@@ -1,8 +1,8 @@
 {#
-    The date dimension (int__dates) of a mart's date, the same set of columns in every mart:
+    The date dimension (dim__dates) of a mart's date, the same set of columns in every mart:
     <prefix>_year, _month, _day_of_month, _day_of_week (0 = Sunday), _day_name.
 
-    Usage, in the SELECT list (`alias` joins int__dates on the date):
+    Usage, in the SELECT list (`alias` joins dim__dates on the date):
         {{ date_columns('d', 'sitting') }},
 #}
 {% macro date_columns(alias, prefix) -%}

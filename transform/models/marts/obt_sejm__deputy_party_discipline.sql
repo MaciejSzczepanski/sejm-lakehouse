@@ -20,7 +20,7 @@ deputy_voting AS (
         dv.club AS deputy_club,
         dv.sitting_day_key,
         dv.loaded_at
-    FROM {{ ref("sejm", "int_sejm__deputy_voting") }} AS dv
+    FROM {{ ref("sejm", "fct_sejm__deputy_votes") }} AS dv
     WHERE
         TRUE
         {{ unprocessed_sitting_days('dv') }}
@@ -34,7 +34,7 @@ dates AS (
         day,
         day_of_week,
         day_name
-    FROM {{ ref("sejm", "int__dates") }}
+    FROM {{ ref("sejm", "dim__dates") }}
 ),
 
 votings AS (
@@ -53,7 +53,7 @@ votings AS (
         v.topic,
         {{ date_columns('d', 'voting') | indent(4) }}
 
-    FROM {{ ref("sejm", "int_sejm__votings") }} AS v
+    FROM {{ ref("sejm", "dim_sejm__votings") }} AS v
     LEFT JOIN dates AS d ON v.voted_date = d.date
 ),
 
@@ -68,7 +68,7 @@ club_line AS (
         voting_line_majority_wo_absent,
         voting_line_most_votes,
         voting_line_most_votes_wo_absent
-    FROM {{ ref("sejm", "int_sejm__club_voting_line") }}
+    FROM {{ ref("sejm", "fct_sejm__club_voting_lines") }}
 )
 
 -- the key first and the incremental bookkeeping last, hence the noqa

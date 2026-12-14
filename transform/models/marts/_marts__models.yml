@@ -163,7 +163,7 @@ models:
       Lines of two clubs in the same voting side by side, one row per (voting, club,
       compared club): every club in the voting against every other one, with the voting's
       attributes. Each pair is there twice, once from either side; is_ordered_pair picks one
-      row per pair. The four kinds of line are those of int_sejm__club_voting_line
+      row per pair. The four kinds of line are those of fct_sejm__club_voting_lines
       ('no_line' when the club split); is_same_* is true only when both clubs had a line and
       it was the same. 'niez.' (deputies in no club) is compared like a club.
     data_tests:
@@ -251,7 +251,7 @@ models:
         description: club < compared_club - one of the two rows of each pair.
         data_tests: [not_null]
       - name: sitting_title
-        description: Title of the sitting (stg_sejm__sittings).
+        description: Title of the sitting (dim_sejm__sittings).
       - name: first_voting_date
         description: First day of the sitting with votings of both clubs; sitting_* date columns describe it.
         data_tests: [not_null]
@@ -281,7 +281,7 @@ models:
       Plenary statements, one row per statement: the sitting day, the agenda item, the
       speaker - a deputy described as in obt_sejm__committee_deputy_activity, with the club
       on the sitting day - the presiding officer who gave the floor, and the measures of
-      int_sejm__statements (length, turns woven in, heckling, the room's reactions; see its
+      fct_sejm__statements (length, turns woven in, heckling, the room's reactions; see its
       docs). Statement 0 of each day (is_proceedings_record) is the record of the presiding
       officers, with no speaker; the model header lists the usual filters.
     columns:
@@ -319,7 +319,7 @@ models:
         description: The deputy's club now (latest deputy snapshot), not on the sitting date.
       - name: presiding_deputy_id
         description: >
-          The presiding officer who gave the speaker the floor (int_sejm__statements); NULL
+          The presiding officer who gave the speaker the floor (fct_sejm__statements); NULL
           for statement 0.
       - name: speech_tokens_count
         description: Words of the speaker's own turns (macros/count_tokens.sql).
@@ -370,7 +370,7 @@ models:
         description: The statement's speaker, if a deputy (API MP id).
       - name: statement_presiding_deputy_id
         description: >
-          The presiding officer who gave the speaker the floor (int_sejm__statements);
+          The presiding officer who gave the speaker the floor (fct_sejm__statements);
           NULL for statement 0, where the presiding officers speak themselves.
       - name: interjection_kind
         description: verbal (someone speaks), reaction (of the room) or procedural.
@@ -499,7 +499,7 @@ models:
         description: Club of the author on the receipt date (int_sejm__deputy_club_periods).
         data_tests: [not_null]
       - name: club_members_count_at_receipt
-        description: Members of club_id_at_receipt on the receipt date (int_sejm__club_daily_size).
+        description: Members of club_id_at_receipt on the receipt date (fct_sejm__club_daily_size).
         data_tests: [not_null]
       - name: current_club_id
         description: The deputy's club now (latest deputy snapshot), not on the receipt date.
@@ -526,7 +526,7 @@ models:
     description: >
       Grain: (term, club_id, date); PK club_day_key.
       Daily interpellations and written questions per club, one row per (term, club, date) that
-      the club existed (int_sejm__club_daily_size); days without inquiries carry 0. A co-authored
+      the club existed (fct_sejm__club_daily_size); days without inquiries carry 0. A co-authored
       inquiry counts once per club with at least one co-author on the receipt date, so sums across
       clubs overcount cross-club inquiries (take Sejm totals from obt_sejm__inquiry). Every
       measure is additive across days; compute shares and means after summing. inquiries_*
@@ -553,7 +553,7 @@ models:
               AND inquiries_group_club_authors_sum = interpellations_group_club_authors_sum + written_questions_group_club_authors_sum
     columns:
       - name: club_day_key
-        description: Surrogate PK of the row (term, club, date), from int_sejm__club_daily_size.
+        description: Surrogate PK of the row (term, club, date), from fct_sejm__club_daily_size.
         data_tests: [unique, not_null]
       - name: term
         data_tests: [not_null]
@@ -566,7 +566,7 @@ models:
         description: Calendar day the club existed.
         data_tests: [not_null]
       - name: members_count
-        description: Members of the club on the date (int_sejm__club_daily_size).
+        description: Members of the club on the date (fct_sejm__club_daily_size).
         data_tests: [not_null]
       - name: inferred_members_count
         description: Members whose club period on the date was inferred from votes.
@@ -665,11 +665,11 @@ models:
   - name: obt_sejm__legislative_process
     description: >
       Grain: bill (stg_sejm__bills, submission_type BILL); PK bill_key.
-      Bills and their way through the legislative process, an accumulating snapshot: a date
-      column per milestone (from int_sejm__process_milestones), the stage reached, durations
-      between milestones, lead committee and rapporteur, and the final vote with the clubs'
-      lines. Rebuilt from the current state on every run; the model header lists the usual
-      filters.
+      Bills and their way through the legislative process - the accumulating snapshot
+      fct_sejm__bills with the rapporteur's club: a date column per milestone (from
+      int_sejm__process_milestones), the stage reached, durations between milestones, lead
+      committee and rapporteur, and the final vote with the clubs' lines. Rebuilt from the
+      current state on every run; the model header lists the usual filters.
     columns:
       - name: bill_key
         data_tests: [unique, not_null]
@@ -765,8 +765,18 @@ models:
         description: Deputies who signed the bill (cover letter of the print).
       - name: sponsor_clubs
         description: Clubs of the signatories on the receipt day, the one with most signatures first.
+      - name: sponsor_main_club_id
+        description: >
+          Club with most signatures; NULL on a tie of two or more clubs
+          (is_sponsor_main_club_tied) and when no signatory is in a club.
+      - name: is_sponsor_main_club_tied
+        description: >
+          Two or more clubs share the most signatures, so there is no main club;
+          sponsor_clubs lists them. NULL when no signatory is in a club.
       - name: sponsor_main_club_share
-        description: Share of the signatures from sponsor_main_club_id.
+        description: >
+          Share of the signatures from the club with most of them - on a tie, from each of
+          the tied clubs.
       - name: sponsor_club_mix
         description: single_club or multi_club (int_sejm__print_sponsors).
       - name: sponsor_side
@@ -784,7 +794,7 @@ models:
       - name: referred_committees_count
         description: Length of referred_committee_codes; NULL while not referred to a committee.
       - name: rapporteur_deputy_key
-        description: Rapporteur of the committee's report after I reading, as stg_sejm__deputies.deputy_key.
+        description: Rapporteur of the committee's report after I reading, as dim_sejm__deputies.deputy_key.
       - name: rapporteur_club_id
         description: The rapporteur's club on the report date.
       - name: committee_proposal
@@ -795,7 +805,7 @@ models:
           into raw.voting_day yet.
       - name: final_vote_clubs_for
         description: >
-          Clubs whose majority of present deputies voted YES (int_sejm__club_voting_line), a
+          Clubs whose majority of present deputies voted YES (fct_sejm__club_voting_lines), a
           sorted list of club ids - the club's present id (int_sejm__voting_club_ids), as in
           sponsor_clubs, not its name of the day. [] when no club did, NULL while the bill
           has no final vote (or its day is not loaded). Search with

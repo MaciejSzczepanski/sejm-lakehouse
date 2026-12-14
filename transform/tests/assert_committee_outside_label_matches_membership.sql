@@ -7,7 +7,7 @@ WITH speakers AS (
     SELECT
         labelled_outside_committee,
         is_committee_member
-    FROM {{ ref('int_sejm__committee_meeting_deputies') }}
+    FROM {{ ref('fct_sejm__committee_meeting_deputies') }}
     WHERE
         has_spoken
         AND meeting_committees_count = 1

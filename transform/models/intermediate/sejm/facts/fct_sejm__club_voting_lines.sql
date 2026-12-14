@@ -1,8 +1,9 @@
--- A table, rebuilt in full on every run: it is small (one row per voting, club and
--- vote) and cheap to compute from the materialized deputy votes, and as a table neither
--- the mart nor the tests recompute it.
-{{ config(materialized='table') }}
-
+-- How each club voted in each voting, one row per (voting, club): vote counts and shares of
+-- its top option, with and without the absent, and the club's line by four rules (majority /
+-- most votes, with / without the absent; no_line on a tie or without a majority). `club` is
+-- the club's name of the day, as with the votes; club_id / club_key its id over time
+-- (int_sejm__voting_club_ids), as in dim_sejm__clubs.
+-- Rebuilt in full on every run: it is small and cheap to compute from the stored votes.
 WITH club_voting AS (
     SELECT * FROM {{ ref("sejm", "int_sejm__club_voting") }}
 ),
@@ -19,7 +20,7 @@ votings AS (
     SELECT
         voting_key,
         term
-    FROM {{ ref("sejm", "int_sejm__votings") }}
+    FROM {{ ref("sejm", "dim_sejm__votings") }}
 ),
 
 most_votes AS (
@@ -110,6 +111,7 @@ line_club_ids AS (
     SELECT DISTINCT
         cv.voting_key,
         cv.club,
+        v.term,
         ci.club_id
     FROM club_voting AS cv
     INNER JOIN votings AS v ON cv.voting_key = v.voting_key
@@ -132,7 +134,9 @@ SELECT
 
     CASE
         WHEN NOT is_tie_wo_absent THEN vote_wo_absent ELSE 'no_line'
-    END AS voting_line_most_votes_wo_absent
+    END AS voting_line_most_votes_wo_absent,
+
+    {{ dbt_utils.generate_surrogate_key(["term", "club_id"]) }} AS club_key
 
 FROM majority_tie_max
 INNER JOIN majority_tie_max_wo_absent USING (voting_key, club)

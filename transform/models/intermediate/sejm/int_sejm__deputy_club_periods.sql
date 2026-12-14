@@ -11,7 +11,7 @@
 --     it is the first day out. A membership that dropped out of the snapshots with no
 --     leave_date ended with its club, which the API no longer serves: valid_to is the day
 --     after the last snapshot that has it, at most the start of the deputy's next period.
---   * votes - the club each vote of the deputy is cast in (int_sejm__deputy_voting), for the
+--   * votes - the club each vote of the deputy is cast in (fct_sejm__deputy_votes), for the
 --     days no api period covers: clubs dissolved before the first snapshot that would have
 --     caught them (Kukiz15, until October 2024), and terms with no membership snapshot
 --     (term 9).
@@ -24,6 +24,11 @@
 -- Renamed clubs keep the id the API gives them now for the whole period (Polska2050 for
 -- Polska2050-TD, Demokracja for Republikanie, PSL-TD for PSL, Lewica for Nowa_Lewica); the
 -- votes have the name of the day, but one club stays one id over time.
+--
+-- The facts take the club of a deputy on the day of an event from here, as club_key (a key of
+-- dim_sejm__clubs): join on deputy_key and valid_from <= day < valid_to. A table, as the facts,
+-- the club dimension and the club sizes all read it.
+{{ config(materialized='table') }}
 
 -- a membership is (deputy, club, join date); the rows are per function held in it
 WITH memberships AS (
@@ -67,8 +72,8 @@ vote_days AS (
         v.term,
         v.voted_date AS vote_date,
         arg_max(dv.club, v.voted_at) AS club_id
-    FROM {{ ref('int_sejm__deputy_voting') }} AS dv
-    INNER JOIN {{ ref('int_sejm__votings') }} AS v ON dv.voting_key = v.voting_key
+    FROM {{ ref('fct_sejm__deputy_votes') }} AS dv
+    INNER JOIN {{ ref('dim_sejm__votings') }} AS v ON dv.voting_key = v.voting_key
     WHERE dv.club IS NOT NULL
     GROUP BY dv.deputy_key, v.term, v.voted_date
 ),
@@ -172,6 +177,7 @@ SELECT
     p.deputy_key,
     p.term,
     p.club_id,
+    {{ dbt_utils.generate_surrogate_key(['p.term', 'p.club_id']) }} AS club_key,
     n.club_name,
     p.valid_from,
     least(p.valid_to, t.term_valid_to) AS valid_to,

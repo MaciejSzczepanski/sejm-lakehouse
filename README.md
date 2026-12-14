@@ -16,8 +16,8 @@ Warstwy i schematy w hurtowni (DuckLake, katalog `lake`):
 | `raw` | migracje lake + assety Pythonowe | dane z API (źródło dbt `source('raw', …)`) |
 | `derived` | migracje lake + assety Pythonowe | wyliczenia w Pythonie, np. duplikaty interpelacji (źródło dbt `source('derived', …)`) |
 | `staging` | dbt (`models/staging/`, widoki) | 1:1 ze źródłem (`raw` i `derived`): nazwy, typy, czyszczenie |
-| `int` | dbt (`models/intermediate/`, widoki; głosy posłów jako tabele incremental) | modele `int_` między staging a marts |
-| `marts` | dbt (`models/marts/`, tabele, część incremental) | modele analityczne |
+| `int` | dbt (`models/intermediate/`; wymiary i fakty jako tabele, klocki `int_` głównie jako widoki, głosy posłów incremental) | star schema: wymiary `dim_`, fakty `fct_` i klocki `int_`, z których powstają ([niżej](#star-schema-w-int-marty-jako-fakt--wymiary)) |
+| `marts` | dbt (`models/marts/`, tabele, część incremental) | modele analityczne: `obt_` (fakt złączony z wymiarami) i agregaty `agg_` |
 
 Podział idzie po właścicielu: schemat należy albo do migracji lake i Dagstera, albo do dbt. Wszystko, co
 nie powstaje w dbt, jest dla dbt źródłem, także tabele policzone w Pythonie. `source()` występuje tylko
@@ -63,13 +63,55 @@ modyfikacji ze źródła, jeśli ją ma (`last_modified`, `change_date`), a pote
 klucza sprawdza test `unique` w staging. Assety, które czytają taką tabelę same (kolejka pobierania,
 teksty interpelacji, OCR), też biorą najnowszą wersję (`DISTINCT ON ... ORDER BY _loaded_at DESC`).
 
+### Star schema w `int`, marty jako fakt + wymiary
+
+Warstwa `int` (`models/intermediate/sejm/`) ma trzy rodzaje modeli:
+
+| prefiks | folder | co zawiera |
+|---|---|---|
+| `dim_` | `dimensions/` | wymiary: posłowie, kluby, komisje, posiedzenia, głosowania i kalendarz (`dim__dates`) |
+| `fct_` | `facts/` | fakty o określonym ziarnie, z kluczami wymiarów i miarami |
+| `int_` | główny folder | klocki: parsowanie stanów procesu, rozpoznawanie nazwisk, okresy członkostwa, głosy (incremental) |
+
+Wymiary i fakty są tabelami (każdy czyta kilka martów i testów), klocki przeważnie widokami. Zasady:
+
+- Klucze są surogatowe (`dbt_utils.generate_surrogate_key`) i te same co w staging: `deputy_key` to
+  (kadencja, id posła), `club_key` (kadencja, id klubu), do tego `committee_key`, `sitting_key`, `voting_key`.
+  Kluczem `dim__dates` jest sama data.
+- `dim_sejm__deputies` to wymiar typu 1, z atrybutami z ostatniego snapshotu API. Historia zostaje w
+  `raw.deputies`.
+- Klub posła w dniu zdarzenia (posiedzenia, posiedzenia komisji, wpływu interpelacji) wyznacza fakt, jako
+  `club_key` z okresów członkostwa (`int_sejm__deputy_club_periods`). Dlatego `dim_sejm__clubs` zawiera
+  każdy klub, który występuje w modelach, także bez nazwy z API (`niez.`, Kukiz15, kluby 9. kadencji).
+- Fakt, który jest pozycją innego faktu (uwaga stenografa w wystąpieniu, autor interpelacji, poseł na
+  posiedzeniu komisji), ma klucz tego faktu nadrzędnego.
+- Klucze obce sprawdzają testy `relationships` w `facts/_fct_sejm__models.yml`. Odpowiadają dokładnie
+  złączeniom w martach.
+
+Mart `obt_` wybiera jeden fakt i dołącza do niego wymiary. Gdy fakt jest pozycją innego, dołącza też fakt
+nadrzędny. Miary liczą się w faktach, nie w martach. Marty `agg_` agregują fakty albo OBT.
+
+| mart | fakt | wymiary |
+|---|---|---|
+| `obt_sejm__deputy_party_discipline` | `fct_sejm__deputy_votes` × `fct_sejm__club_voting_lines` | głosowania, daty |
+| `obt_sejm__club_voting_comparison` | `fct_sejm__club_voting_lines` (para klubów w głosowaniu) | głosowania, kluby, daty |
+| `obt_sejm__statements` | `fct_sejm__statements` | posłowie (mówca, prowadzący), kluby, posiedzenia, daty |
+| `obt_sejm__statement_interjections` | `fct_sejm__statement_interjections` (+ `fct_sejm__statements`) | posłowie, kluby, posiedzenia, daty |
+| `obt_sejm__committee_sittings` | `fct_sejm__committee_sittings` | komisje, daty |
+| `obt_sejm__committee_deputy_activity` | `fct_sejm__committee_meeting_deputies` (+ `fct_sejm__committee_sittings`) | komisje, posłowie, kluby, daty |
+| `obt_sejm__inquiry` | `fct_sejm__inquiry_authors` (+ `fct_sejm__inquiries`, `fct_sejm__club_daily_size`) | posłowie, kluby, daty |
+| `obt_sejm__legislative_process` | `fct_sejm__bills` (accumulating snapshot) | kluby |
+
+Graf zależności z wymiarami i faktami pokazuje `make dbt-serve`.
+
 ### Modele incremental (głosowania)
 
 `int_sejm__deputy_voting_electronic`, `int_sejm__deputy_voting_list` i `obt_sejm__deputy_party_discipline`
 przetwarzają tylko dni posiedzeń, których jeszcze nie widziały: nowe albo załadowane ponownie od
 poprzedniego uruchomienia. Dzień rozpoznają po parze `(sitting_day_key, loaded_at)`, a jego stare wiersze
 podmieniają w całości (`delete+insert`). Szczegóły są w `macros/unprocessed_sitting_days.sql`.
-`int_sejm__club_voting` i `int_sejm__club_voting_line` są małe i przeliczają się w całości.
+`int_sejm__club_voting` i `fct_sejm__club_voting_lines` są małe i przeliczają się w całości. Widok
+`fct_sejm__deputy_votes` łączy obie tabele głosów, więc nie trzyma kopii danych.
 
 Pełne przebudowanie jest potrzebne po zmianie logiki modelu albo po usunięciu dnia z `raw`. Przebuduj
 wtedy model razem ze wszystkim, co od niego zależy:

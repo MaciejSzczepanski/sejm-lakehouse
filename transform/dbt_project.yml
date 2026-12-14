@@ -35,6 +35,13 @@ models:
     intermediate:
       +schema: int
       +materialized: view
+      # The star schema: dimensions and facts are tables - each is read by several marts and
+      # tests, so it is computed once per build. The int_ building blocks stay views.
+      sejm:
+        dimensions:
+          +materialized: table
+        facts:
+          +materialized: table
     marts:
       +schema: marts
       +materialized: table

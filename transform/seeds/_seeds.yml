@@ -100,7 +100,7 @@ seeds:
       coalition (KO, PSL, Polska 2050, Lewica) from the first sitting, before the government
       was sworn in, and Centrum (split off Polska 2050) from its founding. Clubs by their id
       over time, the present one (int_sejm__deputy_club_periods.club_id; for the votes
-      int_sejm__club_voting_line.club_id): Polska2050 also for Polska2050-TD, PSL-TD for PSL,
+      fct_sejm__club_voting_lines.club_id): Polska2050 also for Polska2050-TD, PSL-TD for PSL,
       Lewica for Nowa_Lewica. A term without rows has no sides. Kept by hand: add a club joining the coalition, set
       valid_to for one leaving it.
     config:

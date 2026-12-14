@@ -11,8 +11,7 @@
 -- turn in statement 0 precedes the statement's link there; failing that (no link), the one
 -- with the most woven-in turns. For statement 0 (is_proceedings_record) there is no statement
 -- speaker: its counts are left at 0 / NULL.
--- A table: tests and downstream models would otherwise recompute the text-heavy views below.
-{{ config(materialized='table') }}
+-- speaker_club_key is the speaker's club on the sitting day (int_sejm__deputy_club_periods).
 
 WITH statements AS (
     SELECT
@@ -44,7 +43,17 @@ deputies AS (
         term,
         deputy_id,
         deputy_key
-    FROM {{ ref('stg_sejm__deputies') }}
+    FROM {{ ref('dim_sejm__deputies') }}
+),
+
+-- club membership periods, half-open [valid_from, valid_to)
+club_periods AS (
+    SELECT
+        deputy_key,
+        club_key,
+        valid_from,
+        valid_to
+    FROM {{ ref('int_sejm__deputy_club_periods') }}
 ),
 
 -- who gave the floor: the turn of statement 0 followed by the statement's link
@@ -104,7 +113,7 @@ notes AS (
         count(*) FILTER (WHERE list_contains(event_types, 'laughter')) AS laughter_count,
         count(*) FILTER (WHERE list_contains(event_types, 'microphone_off'))
             AS microphone_off_count
-    FROM {{ ref('int_sejm__statement_interjections_enriched') }}
+    FROM {{ ref('fct_sejm__statement_interjections') }}
     WHERE interrupted_is_statement_speaker
     GROUP BY statement_key
 )
@@ -112,6 +121,7 @@ notes AS (
 SELECT
     s.statement_key,
     s.sitting_day_key,
+    {{ dbt_utils.generate_surrogate_key(['s.term', 's.sitting_number']) }} AS sitting_key,
     s.term,
     s.sitting_number,
     s.sitting_date,
@@ -120,6 +130,7 @@ SELECT
     s.agenda_item_numbers,
     s.agenda_title,
     d.deputy_key AS speaker_deputy_key,
+    cp.club_key AS speaker_club_key,
     s.member_id AS speaker_member_id,
     s.speaker_name,
     s.speaker_function,
@@ -150,6 +161,11 @@ LEFT JOIN deputies AS d
     ON
         s.term = d.term
         AND s.member_id = d.deputy_id
+LEFT JOIN club_periods AS cp
+    ON
+        d.deputy_key = cp.deputy_key
+        AND s.sitting_date >= cp.valid_from
+        AND s.sitting_date < cp.valid_to
 LEFT JOIN floor_givers AS f
     ON
         s.sitting_day_key = f.sitting_day_key

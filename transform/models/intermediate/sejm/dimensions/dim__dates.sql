@@ -1,3 +1,7 @@
+-- The calendar, one row per day from 2019-10-01 (before term 9) to today: the date dimension
+-- of every fact with a date - a role-playing one (sitting, voting, meeting, receipt date).
+-- Marts take its columns through macros/date_columns.sql.
+--
 -- generate_series in FROM yields rows; in the SELECT list DuckDB would return one list.
 WITH date_seq AS (
     SELECT CAST(d AS DATE) AS date

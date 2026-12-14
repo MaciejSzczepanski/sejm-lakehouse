@@ -147,19 +147,6 @@ models:
         description: Number of committees of the meeting.
         data_tests: [not_null]
 
-  - name: int_sejm__committees
-    description: >
-      Committees and subcommittees, one row per term and code, with the committee a
-      subcommittee belongs to.
-    columns:
-      - name: committee_key
-        description: Surrogate PK of `(term, committee_code)`.
-        data_tests: [unique, not_null]
-      - name: parent_committee_code
-        description: Committee of a subcommittee; NULL for committees.
-      - name: is_subcommittee
-        data_tests: [not_null]
-
   - name: int_sejm__committee_memberships
     description: >
       Committee and subcommittee membership periods as half-open ranges [valid_from,
@@ -229,51 +216,7 @@ models:
       - name: labelled_outside_committee
         description: >
           The record labels the speaker "spoza składu". Unreliable at joint meetings; use
-          the membership-based flags of int_sejm__committee_meeting_deputies.
-        data_tests: [not_null]
-
-  - name: int_sejm__committee_meeting_deputies
-    description: >
-      Grain: (transcript_key, committee_code, deputy_key); PK meeting_committee_deputy_key.
-      Deputies at committee meetings, one row per (meeting, committee of the meeting,
-      deputy): every member of the committee on the meeting date (spoken or not) and every
-      deputy who spoke, against each committee of the meeting. Speeches at joint meetings
-      are attributed by membership on the meeting date.
-    columns:
-      - name: meeting_committee_deputy_key
-        description: Surrogate PK of `(transcript_key, committee_code, deputy_key)`.
-        data_tests: [unique, not_null]
-      - name: is_committee_member
-        description: Member of this committee on the meeting date.
-        data_tests: [not_null]
-      - name: member_of_meeting_committees_count
-        description: Number of the meeting's committees the deputy is a member of.
-        data_tests: [not_null]
-      - name: committee_function_type
-        description: Function in this committee on the meeting date; NULL for non-members.
-      - name: participation_type
-        description: >
-          member (of this committee), member_of_joint_committee (of another committee of the
-          joint meeting only) or outside (of none of the meeting's committees).
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments:
-                values: [member, member_of_joint_committee, outside]
-      - name: utterances_count
-        description: Turns of the deputy in the whole record (repeated on every committee row).
-        data_tests: [not_null]
-      - name: labelled_outside_committee
-        description: The record labelled the deputy "spoza składu"; NULL when they didn't speak.
-      - name: is_deputy_meeting_row
-        description: >
-          One row per (meeting, deputy), on a committee they are a member of if any. Filter
-          on it for deputy-level totals.
-        data_tests: [not_null]
-      - name: committee_attribution_weight
-        description: >
-          Share of the deputy's presence attributed to this committee, summing to 1 per
-          (meeting, deputy); 0 on member_of_joint_committee rows.
+          the membership-based flags of fct_sejm__committee_meeting_deputies.
         data_tests: [not_null]
 
   - name: int_sejm__sitting_day_presiding_officers
@@ -309,7 +252,7 @@ models:
           - not_null
           - relationships:
               arguments:
-                to: ref('stg_sejm__deputies')
+                to: ref('dim_sejm__deputies')
                 field: deputy_key
       - name: is_listed
         description: >
@@ -389,136 +332,6 @@ models:
       - name: procedural_notes_count
         data_tests: [not_null]
 
-  - name: int_sejm__statement_interjections_enriched
-    description: >
-      Transcriber's notes of plenary statements - heckling, reactions of the room,
-      procedural notes - with the interjecting deputy resolved and the speaker of the turn
-      they hit, one row per note. The fact table of who interrupts whom and how the room
-      reacts.
-    columns:
-      - name: interjection_key
-        data_tests: [unique, not_null]
-      - name: utterance_key
-        data_tests:
-          - not_null
-          - relationships:
-              arguments:
-                to: ref('int_sejm__statement_utterances_enriched')
-                field: utterance_key
-      - name: event_types
-        description: List of tags (see stg_sejm__statement_interjections.event_types).
-      - name: interjector_type
-        description: Verbal notes only - deputy, sejm_presidium, government, audience or other.
-      - name: interjector_deputy_key
-        description: Interjecting deputy or presidium member, resolved by name; NULL otherwise.
-      - name: interrupted_deputy_key
-        description: Deputy of the turn the note is in - heckled, or reacted to.
-      - name: interrupted_is_statement_speaker
-        description: The note is in the statement speaker's own turn, not a woven-in one.
-        data_tests: [not_null]
-      - name: relative_position
-        description: Position of the note within the turn text, 0 (start) to 1 (end).
-
-  - name: int_sejm__statements
-    description: >
-      Plenary statements with the speaker, interruptions by the presiding officer and others,
-      heckling and the room's reactions, one row per statement - the old
-      n_prowadzacy_break and reaction counts of the drafts. Interjection counts are those in
-      the statement speaker's own turns. Statement 0 (is_proceedings_record) has no
-      speaker: filter it out for deputies' speeches.
-    columns:
-      - name: statement_key
-        data_tests:
-          - unique
-          - not_null
-          - relationships:
-              arguments:
-                to: ref('stg_sejm__statements')
-                field: statement_key
-      - name: is_proceedings_record
-        data_tests: [not_null]
-      - name: speaker_deputy_key
-        description: The speaker as a deputy, by member_id; NULL for non-deputies and statement 0.
-      - name: duration_seconds
-        description: >
-          From started_at to ended_at; NULL when the end is unknown (stg_sejm__statements
-          drops an API end before the start).
-      - name: speaker_turns_count
-        description: Turns of the statement speaker - 1 plus one per resumption after an interruption.
-        data_tests: [not_null]
-      - name: presiding_interruptions_count
-        description: Woven-in turns of the Sejm presidium (the presiding officer cutting in).
-        data_tests: [not_null]
-      - name: other_interruptions_count
-        description: Woven-in turns of anyone else (e.g. a minister answering back).
-        data_tests: [not_null]
-      - name: presiding_deputy_key
-        description: >
-          The presiding officer who gave the floor - their turn in statement 0 precedes the
-          statement's link there (stg_sejm__statement_utterances.linked_statement_numbers);
-          without a link, the presidium member with the most woven-in turns. NULL for
-          statement 0 and unspoken texts.
-      - name: speech_char_count
-        description: Characters of the speaker's own words (speech_text of their turns).
-        data_tests: [not_null]
-      - name: speech_tokens_count
-        description: Words of the speaker's own words (speech_text of their turns).
-        data_tests: [not_null]
-      - name: verbal_interjections_count
-        data_tests: [not_null]
-      - name: deputy_interjections_count
-        description: Verbal interjections by a named deputy.
-        data_tests: [not_null]
-      - name: audience_interjections_count
-        description: Verbal interjections of the room, the gallery or a group ("Głos z sali").
-        data_tests: [not_null]
-      - name: interjecting_deputies_count
-        description: Distinct deputies who interjected.
-        data_tests: [not_null]
-      - name: applause_count
-        data_tests: [not_null]
-      - name: bell_count
-        description: The Marshal's bell - mostly the speaking time is up.
-        data_tests: [not_null]
-      - name: commotion_count
-        description: Notes of noise or commotion in the chamber.
-        data_tests: [not_null]
-      - name: laughter_count
-        data_tests: [not_null]
-      - name: microphone_off_count
-        description: The presiding officer switched the speaker's microphone off.
-        data_tests: [not_null]
-
-  - name: int_sejm__club_daily_size
-    description: >
-      Grain: (term, club_id, date); PK club_day_key.
-      Members of each club and circle per day, one row per (term, club, date) with at least
-      one member, from int_sejm__deputy_club_periods. Days run to today, for an ended term
-      to its end. The average size over a range of days is sum(members_count) / days.
-    data_tests:
-      - dbt_utils.expression_is_true:
-          arguments:
-            expression: "deputies_count <= 460"
-    columns:
-      - name: club_day_key
-        data_tests: [unique, not_null]
-      - name: club_id
-        data_tests: [not_null]
-      - name: club_name
-        description: Full name of the club; NULL for clubs only the votes know (Kukiz15).
-      - name: members_count
-        data_tests: [not_null]
-      - name: inferred_members_count
-        description: >
-          Members whose period is inferred from their votes (period_source votes) - the day
-          they joined or left is known only to the gap between two sitting days.
-        data_tests: [not_null]
-      - name: deputies_count
-        description: Deputies in any club or circle that day, unaffiliated ones (niez.) included.
-        data_tests: [not_null]
-      - name: members_share
-        description: members_count / deputies_count.
-
   - name: int_sejm__deputy_club_periods
     description: >
       Club membership periods of deputies, half-open [valid_from, valid_to): in the club on
@@ -526,7 +339,8 @@ models:
       memberships (leave_date is the last day in the club, so valid_to = leave_date + 1),
       the gaps filled from the clubs of the deputy's votes - clubs dissolved during the term
       (Kukiz15) and terms with no membership load. Renamed clubs keep their present id, see
-      the model header.
+      the model header. The facts take a deputy's club on the day of an event from here, as
+      club_key.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -539,6 +353,14 @@ models:
         data_tests: [not_null]
       - name: club_id
         data_tests: [not_null]
+      - name: club_key
+        description: The club as a key of dim_sejm__clubs, `(term, club_id)`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sejm__clubs')
+                field: club_key
       - name: club_name
         description: Full name of the club (stg_sejm__clubs); NULL for clubs only the votes know (Kukiz15).
       - name: valid_from
@@ -621,11 +443,11 @@ models:
       - name: rapporteur_deputy_id
         description: The rapporteur's number in the term (API MP id), as in stg_sejm__deputies.
       - name: rapporteur_deputy_key
-        description: Same as stg_sejm__deputies.deputy_key.
+        description: Same as dim_sejm__deputies.deputy_key.
         data_tests:
           - relationships:
               arguments:
-                to: ref('stg_sejm__deputies')
+                to: ref('dim_sejm__deputies')
                 field: deputy_key
       - name: voting_key
         description: >
@@ -705,28 +527,6 @@ models:
       - name: last_activity_date
         description: Latest stage date of the process, milestone or not.
 
-  - name: int_sejm__club_voting_line
-    description: >
-      Grain: (voting_key, club); PK voting_club_key.
-      How each club voted in each voting: vote counts and shares of its top option, with and
-      without the absent, and the club's line by four rules (majority / most votes, with /
-      without the absent; no_line on a tie or without a majority).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          arguments:
-            combination_of_columns: [voting_key, club_id]
-    columns:
-      - name: voting_club_key
-        data_tests: [unique, not_null]
-      - name: club
-        description: The club's name of the day, as reported with the vote.
-        data_tests: [not_null]
-      - name: club_id
-        description: >
-          The club's id over time (int_sejm__voting_club_ids): the present one, as
-          int_sejm__deputy_club_periods.club_id - one club is one id across renames.
-        data_tests: [not_null]
-
   - name: int_sejm__voting_club_ids
     description: >
       Grain: (term, club); PK voting_club_id_key.
@@ -743,7 +543,7 @@ models:
       - name: voting_club_id_key
         data_tests: [unique, not_null]
       - name: club
-        description: The club's name in the votes (int_sejm__deputy_voting.club).
+        description: The club's name in the votes (fct_sejm__deputy_votes.club).
         data_tests: [not_null]
       - name: club_id
         data_tests: [not_null]
@@ -805,9 +605,17 @@ models:
       - name: sponsor_clubs
         description: Clubs of the signatories, the one with most signatures first; niez. left out.
       - name: main_club_id
-        description: Club with most signatures.
+        description: >
+          Club with most signatures; NULL on a tie (is_main_club_tied) and when no signatory
+          is in a club.
+      - name: is_main_club_tied
+        description: >
+          Two or more clubs share the most signatures - no main club, sponsor_clubs lists
+          them. NULL when no signatory is in a club.
       - name: main_club_share
-        description: Share of all signatures from main_club_id.
+        description: >
+          Share of all signatures from the club with most of them - on a tie, from each of the
+          tied clubs.
       - name: unaffiliated_signatories_count
         description: Resolved signatories outside any club (niez.) on the receipt day.
       - name: sponsor_club_mix

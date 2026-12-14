@@ -1,7 +1,7 @@
 -- Agreement of two clubs in the votings of a sitting, one row per (sitting, club, compared
 -- club): obt_sejm__club_voting_comparison summed up. Each pair is there twice, once from
 -- either side, as in the source (is_ordered_pair picks one). For each of the four kinds of
--- line (int_sejm__club_voting_line) the counts are: the votings where both clubs had a line
+-- line (fct_sejm__club_voting_lines) the counts are: the votings where both clubs had a line
 -- (has_both_*), where it was the same (same_*) and the share of the two. The counts sum
 -- further to a month or the term; the shares do not - recompute them from the sums.
 WITH comparison AS (
@@ -29,9 +29,8 @@ sittings AS (
     SELECT
         term,
         sitting_number,
-        title AS sitting_title
-    FROM {{ ref("sejm", "stg_sejm__sittings") }}
-    WHERE NOT is_planned
+        sitting_title
+    FROM {{ ref("sejm", "dim_sejm__sittings") }}
 ),
 
 dates AS (
@@ -42,7 +41,7 @@ dates AS (
         day,
         day_of_week,
         day_name
-    FROM {{ ref("sejm", "int__dates") }}
+    FROM {{ ref("sejm", "dim__dates") }}
 ),
 
 pair_sitting AS (
