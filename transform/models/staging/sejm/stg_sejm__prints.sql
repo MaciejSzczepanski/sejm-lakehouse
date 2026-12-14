@@ -5,9 +5,7 @@ with source as (
 ),
 
 deduplicated as (
-    select distinct on (term, number) *
-    from source
-    order by term asc, number asc, _loaded_at desc
+    {{ dbt_utils.deduplicate('source', 'term, number', '_loaded_at desc') }}
 )
 
 select

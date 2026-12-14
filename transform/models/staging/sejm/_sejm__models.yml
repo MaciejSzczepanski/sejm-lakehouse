@@ -1,15 +1,19 @@
 version: 2
 
 # One staging model per source table (raw.* from the ingestion assets, derived.* from the
-# Python assets): renamed to snake_case nouns, *_at for timestamps, is_* for booleans,
-# deduplicated where the load mode can repeat rows. Nested API fields stay JSON here; they get
-# unnested downstream.
+# Python assets): renamed to snake_case nouns, *_at for timestamps, is_* for booleans. Raw
+# tables loaded in append mode keep every version of a record (snapshots, changed records,
+# fetch attempts); their staging model keeps the latest one (dbt_utils.deduplicate, see
+# macros/deduplicate.sql) and the unique test on its key checks it. Nested API fields stay
+# JSON here; they get unnested downstream.
 
 models:
   - name: stg_sejm__deputies
     description: >
       Grain: (term, deputy_id); PK deputy_key.
-      Deputies of a term as of its latest snapshot (daily for the current term, the end state for an ended one), one row per term and deputy.
+      Deputies of a term, one row per term and deputy, from the deputy's latest record in
+      the snapshots (daily for the current term, the end state for an ended one). raw.deputies
+      keeps every snapshot - the history of the attributes.
     columns:
       - name: deputy_key
         description: Surrogate PK (term, deputy_id).
@@ -292,7 +296,8 @@ models:
   - name: stg_sejm__interpellations
     description: >
       Grain: (term, interpellation_number); PK inquiry_key.
-      Interpellations, one row per term and number.
+      Interpellations, one row per term and number: the latest version (raw.interpellations
+      gets a row per change).
     columns:
       - name: inquiry_key
         description: Key shared by interpellations and written questions (kind, term, number).
@@ -307,7 +312,8 @@ models:
   - name: stg_sejm__written_questions
     description: >
       Grain: (term, written_question_number); PK inquiry_key.
-      Written questions (zapytania pisemne), one row per term and number.
+      Written questions (zapytania pisemne), one row per term and number: the latest version
+      (raw.written_questions gets a row per change).
     columns:
       - name: inquiry_key
         description: Key shared by interpellations and written questions (kind, term, number).
@@ -465,8 +471,9 @@ models:
   - name: stg_sejm__committee_sitting_html
     description: >
       Grain: (term, committee_code, sitting_number); PK committee_sitting_key.
-      Published HTML records of committee sittings, one row per sitting. Sittings whose
-      record isn't published (yet) have no row here.
+      Published HTML records of committee sittings, one row per sitting: the latest fetch
+      attempt (raw.committee_sitting_html gets a row per attempt). Sittings whose record
+      isn't published (yet) have no row here.
     columns:
       - name: committee_sitting_key
         data_tests:

@@ -17,6 +17,12 @@ clean-targets:
   - target
   - dbt_packages
 
+# dbt_utils macros look in this project first, so it can add a DuckDB version of one the
+# package lacks (macros/deduplicate.sql).
+dispatch:
+  - macro_namespace: dbt_utils
+    search_order: ["sejm", "dbt_utils"]
+
 # Schemas are used verbatim (macros/generate_schema_name.sql): staging -> "staging", not
 # "<target schema>_staging". The intermediate layer lands in "int". dbt creates these schemas
 # itself on the first run; raw and derived stay owned by the lake migrations

@@ -47,6 +47,22 @@ Dagster. W kontenerze `orchestration-code` artefakty dbt (manifest, `dbt_package
 Pamięć dbt ogranicza `DBT_DUCKDB_MEMORY_LIMIT` (domyślnie `4GB`, dla wszystkich wątków dbt razem). Powyżej
 limitu DuckDB zrzuca joiny i agregacje do `DBT_DUCKDB_TEMP_DIRECTORY` (domyślnie `/tmp/dbt-duckdb`).
 
+### Zapis do `raw`: `replace` albo `append`, bez upsertów
+
+IO manager Dagstera (`PolarsDuckLakeIOManager` w `orchestration/resources.py`) zapisuje w dwóch trybach:
+
+| tryb | kiedy | tabele |
+|---|---|---|
+| `replace` (domyślny) | asset pobiera całą partycję od nowa, ponowne uruchomienie ją podmienia | m.in. głosowania i wypowiedzi (dzień posiedzenia), `derived.*` liczone dla całej kadencji, stan zakończonej kadencji (`raw/*_term_end`) |
+| `append` | każda wersja rekordu zostaje jako osobny wiersz, nic nie jest usuwane | snapshoty pełnych list (`deputies`, `clubs`, `clubs_members`, których historii API nie ma, oraz `prints`), feedy zmienionych rekordów (`interpellations`, `written_questions`, `process_details`), logi prób pobrania (`committee_sitting_html`, `print_files`), odczyty OCR (`derived.print_cover_texts`) |
+
+Tabela w trybie `append` przechowuje historię w samych danych, a nie tylko w snapshotach DuckLake, które
+znikają po `ducklake_expire_snapshots`. Najnowszą wersję rekordu wybiera model staging przez
+`dbt_utils.deduplicate` (implementacja dla DuckDB: `macros/deduplicate.sql`). Kolejność wersji wyznacza data
+modyfikacji ze źródła, jeśli ją ma (`last_modified`, `change_date`), a potem `_loaded_at`. Unikalność
+klucza sprawdza test `unique` w staging. Assety, które czytają taką tabelę same (kolejka pobierania,
+teksty interpelacji, OCR), też biorą najnowszą wersję (`DISTINCT ON ... ORDER BY _loaded_at DESC`).
+
 ### Modele incremental (głosowania)
 
 `int_sejm__deputy_voting_electronic`, `int_sejm__deputy_voting_list` i `obt_sejm__deputy_party_discipline`
@@ -174,8 +190,9 @@ z datami pierwszego i ostatniego snapshotu (`stg_sejm__clubs`, `stg_sejm__clubs_
 
 Zakończone kadencje (`closed_term_partition`, czyli kadencje z `term_partition` starsze niż `CURRENT_TERM`)
 pobiera się raz, w stanie z końca kadencji: job `term_end_snapshots` (assety `raw/*_term_end`) zapisuje do tych
-samych tabel z kluczem partycji równym numerowi kadencji. Po zakończeniu kadencji, gdy podbija się `CURRENT_TERM`,
-trzeba go uruchomić dla tej kadencji.
+samych tabel z kluczem partycji równym numerowi kadencji. W odróżnieniu od snapshotów dziennych (`append`) zapisuje
+w trybie `replace`, bo stan z końca kadencji już się nie zmieni: ponowne pobranie kadencji podmienia jej partycję.
+Po zakończeniu kadencji, gdy podbija się `CURRENT_TERM`, trzeba go uruchomić dla tej kadencji.
 
 ### Migracje (schematy `raw` i `derived` w lake)
 

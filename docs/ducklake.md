@@ -174,7 +174,7 @@ FROM ducklake_table_insertions('lake', 'raw', 'deputies', 40, 42);
 FROM ducklake_table_deletions('lake', 'raw', 'deputies', 40, 42);
 ```
 
-> **Jak to wygląda w tym projekcie:** `PolarsDuckLakeIOManager` (w trybach `replace` i `upsert`) oraz modele incremental dbt (`delete+insert`) w jednej transakcji usuwają wiersze partycji i wstawiają nowe. Ponowna materializacja tej samej partycji pokaże się więc jako `delete` i `insert` w jednym `snapshot_id`.
+> **Jak to wygląda w tym projekcie:** `PolarsDuckLakeIOManager` w trybie `replace` oraz modele incremental dbt (`delete+insert`) w jednej transakcji usuwają wiersze partycji i wstawiają nowe. Ponowna materializacja tej samej partycji pokaże się więc jako `delete` i `insert` w jednym `snapshot_id`. Tabele w trybie `append` mają wyłącznie `insert`: ich historia leży w samych danych (każda wersja rekordu to osobny wiersz), więc nie znika po `ducklake_expire_snapshots`.
 
 ## Zmiany schematu (schema evolution i migracje)
 

@@ -2,12 +2,13 @@
 -- functions list exploded), with that function as a JSON object in `functions`; its fields are
 -- pulled out here. A deputy who left and rejoined a club has a separate row per membership.
 --
--- raw.clubs_members holds a snapshot per ingestion day of the members of the clubs that exist
--- on that day (see stg_sejm__clubs). Staging puts the snapshots together: every row ever
--- seen, from the latest snapshot that has it, with the first and last snapshot it is in. A
--- membership that drops out of the snapshots with no leave_date ended with its club - the API
--- stops serving a dissolved club and its members (last_seen_date, is_current). An ended term
--- is one snapshot, taken at its end (partition key = the term, snapshot day = load day).
+-- raw.clubs_members is appended a snapshot per ingestion day of the members of the clubs that
+-- exist on that day (see stg_sejm__clubs). Staging puts the snapshots together: every row ever
+-- seen, from its latest record (a second snapshot of the same day is a later load), with the
+-- first and last snapshot it is in. A membership that drops out of the snapshots with no
+-- leave_date ended with its club - the API stops serving a dissolved club and its members
+-- (last_seen_date, is_current). An ended term is one snapshot, taken at its end (partition
+-- key = the term, snapshot day = load day).
 with source as (
     select
         *,
@@ -37,8 +38,13 @@ members as (
         (functions ->> 'appointmentDate')::date as function_appointment_date,
         -- null while the function is still held
         (functions ->> 'dismissalDate')::date as function_dismissal_date,
-        snapshot_date
+        snapshot_date,
+        _loaded_at
     from source
+),
+
+latest as (
+    {{ dbt_utils.deduplicate('members', 'club_member_key', 'snapshot_date desc, _loaded_at desc') }}
 ),
 
 seen as (
@@ -75,9 +81,6 @@ select
     s.last_seen_date,
     -- in the latest snapshot of the term: still served by the API
     s.last_seen_date = l.snapshot_date as is_current
-from members as m
-inner join seen as s
-    on
-        m.club_member_key = s.club_member_key
-        and m.snapshot_date = s.last_seen_date
+from latest as m
+inner join seen as s on m.club_member_key = s.club_member_key
 inner join latest_snapshot as l on m.term = l.term

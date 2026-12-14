@@ -25,6 +25,10 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
     group_name="sejm",
     partitions_def=daily_ingestion_partition,
     io_manager_key="lake_io_manager",
+    # Every snapshot is kept, a second one of the same day too: the history of the deputies'
+    # attributes (education, profession, ...), which the API doesn't have. Staging takes
+    # the latest record of each deputy.
+    metadata={"write_mode": "append"},
     pool=SEJM_API_POOL,
 )
 def deputies(

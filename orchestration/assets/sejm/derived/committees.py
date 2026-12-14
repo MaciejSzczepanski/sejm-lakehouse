@@ -7,11 +7,25 @@ from sejm.derived.committee_transcripts import build_tables
 
 
 def _load_published_html(lake: DuckLakeResource, term: int) -> pl.DataFrame:
-    """Published records only - rows still waiting for the API (404) have no HTML."""
+    """Published records only - sittings still waiting for the API (404) have no HTML. The
+    raw table is a log of fetch attempts; the latest attempt of a sitting is its state."""
     query = """
+WITH latest_attempts AS (
+    SELECT DISTINCT ON (committee_sitting_key)
+        committee_sitting_key,
+        term,
+        code,
+        num,
+        http_status,
+        html
+    FROM raw.committee_sitting_html
+    WHERE term = $term
+    ORDER BY committee_sitting_key, _loaded_at DESC
+)
+
 SELECT committee_sitting_key, term, code, num, html
-FROM raw.committee_sitting_html
-WHERE term = $term AND http_status = 200
+FROM latest_attempts
+WHERE http_status = 200
 """
     with lake.connect() as con:
         return con.sql(query, params={"term": term}).pl()

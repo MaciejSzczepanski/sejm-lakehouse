@@ -93,9 +93,12 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
     - "replace" (default): delete the rows of the materialized partition(s) - matched on
       `partition_expr` metadata, else _dagster_partition_key - then insert. Re-materializing a
       partition is idempotent.
-    - "append": insert only.
-    - "upsert": delete the rows whose `primary_key` metadata column matches an incoming row,
-      then insert. DuckLake has no primary keys or ON CONFLICT, so this is the equivalent.
+    - "append": insert only, nothing is ever deleted. The table keeps every version of a
+      record as it was loaded (snapshots of a list, a feed of changed records, a log of fetch
+      attempts); its readers - staging, and the assets that query it - pick the latest
+      version of each record. There is no upsert: a new version is appended, not swapped in.
+      An asset taking such a table as an input gets the upstream's latest load (of the
+      partition), not every load.
     """
 
     lake: DuckLakeResource
@@ -115,9 +118,8 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         schema, table = self._schema_table(context.asset_key, metadata)
         renames = metadata.get("column_renames", {})
         partition_expr = metadata.get("partition_expr")
-        primary_key = metadata.get("primary_key")
         write_mode = metadata.get("write_mode", "replace")
-        allowed_modes = {"append", "replace", "upsert"}
+        allowed_modes = {"append", "replace"}
         if write_mode not in allowed_modes:
             raise ValueError(
                 f"write_mode must be in {allowed_modes}, got {write_mode!r}"
@@ -169,13 +171,6 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
                         "IN (SELECT unnest($keys))",
                         {"keys": list(context.asset_partition_keys)},
                     )
-                elif write_mode == "upsert":
-                    if not primary_key:
-                        raise ValueError("Primary key is required for upsert")
-                    pk = _ident(primary_key)
-                    con.execute(
-                        f"DELETE FROM {target} WHERE {pk} IN (SELECT {pk} FROM _df)"
-                    )
                 con.execute(insert)
                 con.execute("COMMIT")
             except BaseException:
@@ -189,19 +184,22 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         upstream = context.upstream_output
         if upstream is None:
             raise ValueError(f"No upstream output for input {context.name!r}")
-        schema, table = self._schema_table(
-            upstream.asset_key, upstream.definition_metadata or {}
-        )
-        query = f"SELECT * FROM {_ident(schema, table)}"
+        metadata = upstream.definition_metadata or {}
+        schema, table = self._schema_table(upstream.asset_key, metadata)
+        target = _ident(schema, table)
+        rows = "TRUE"
+        params = {}
+        if context.has_partition_key:
+            rows = "_dagster_partition_key = $pk"
+            params["pk"] = context.partition_key
+        if metadata.get("write_mode") == "append":
+            # An appended table keeps every load (of the partition); the input is what the
+            # upstream materialized - its latest load, whose rows share one _loaded_at.
+            latest_load = f"SELECT max(_loaded_at) FROM {target} WHERE {rows}"
+            rows += f" AND _loaded_at = ({latest_load})"
         with self.lake.connect() as con:
             # con.sql(...).pl(): DuckDB 2.0 dropped .pl() from execute() results.
-            if context.has_partition_key:
-                df = con.sql(
-                    f"{query} WHERE _dagster_partition_key = $pk",
-                    params={"pk": context.partition_key},
-                ).pl()
-            else:
-                df = con.sql(query).pl()
+            df = con.sql(f"SELECT * FROM {target} WHERE {rows}", params=params).pl()
             json_columns = [
                 row[0]
                 for row in con.execute(

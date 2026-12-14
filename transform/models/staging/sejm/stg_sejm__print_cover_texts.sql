@@ -16,12 +16,22 @@
 -- OCR), no_signatures (text without "(-)");
 -- no_end_marker when signatures were found but the letter's last line was not, so the list
 -- may be cut short.
-with files as (
+with print_files as (
     select * from {{ source('raw', 'print_files') }}
 ),
 
-covers as (
+cover_texts as (
     select * from {{ source('derived', 'print_cover_texts') }}
+),
+
+-- both tables are appended: a row per download attempt, a row per reading of the file; the
+-- latest of each print is its state
+files as (
+    {{ dbt_utils.deduplicate('print_files', 'print_file_key', '_loaded_at desc') }}
+),
+
+covers as (
+    {{ dbt_utils.deduplicate('cover_texts', 'print_file_key', '_loaded_at desc') }}
 ),
 
 source as (

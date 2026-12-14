@@ -127,6 +127,18 @@ files AS (
         END AS file_name
     FROM deputies_prints AS d
     INNER JOIN latest_prints AS p USING (print_number)
+),
+
+-- raw.print_files is a log of download attempts; the latest of a print is its state
+latest_attempts AS (
+    SELECT DISTINCT ON (print_number)
+        print_number,
+        http_status,
+        attempts,
+        first_attempt_at
+    FROM raw.print_files
+    WHERE term = $term
+    ORDER BY print_number, _loaded_at DESC
 )
 
 SELECT
@@ -135,8 +147,7 @@ SELECT
     c.attempts,
     c.first_attempt_at
 FROM files AS f
-LEFT JOIN raw.print_files AS c
-    ON c.term = $term AND c.print_number = f.print_number
+LEFT JOIN latest_attempts AS c ON c.print_number = f.print_number
 WHERE
     f.file_name IS NOT NULL
     AND (c.print_number IS NULL OR c.http_status = 404)
@@ -151,7 +162,8 @@ ORDER BY f.print_number
     group_name="sejm",
     key_prefix="raw",
     partitions_def=term_partition,
-    metadata={"write_mode": "upsert", "primary_key": "print_file_key"},
+    # A log of download attempts: a row per attempt, never changed (see the docstring).
+    metadata={"write_mode": "append"},
     # Only the tables have to be there - the prints to fetch are queried below.
     deps=[dg.AssetKey(["raw", "bills"]), prints],
     pool=SEJM_API_POOL,
@@ -164,7 +176,10 @@ def print_files(
     """PDF of the print of every deputies' bill and draft resolution, downloaded into the
     landing zone (data/landing) as it is; the table records where each file went. A print is
     downloaded once; one that answered 404 is tried again on the next run. Sequential, at the
-    client's rate limit (the API allows about 60 requests a minute)."""
+    client's rate limit (the API allows about 60 requests a minute).
+
+    Every attempt is appended as a row carrying the running state - attempts so far, first
+    and this attempt's time - so the latest row of a print is its state."""
     term = int(context.partition_key)
     with lake.connect() as con:
         rows = con.sql(_PRINTS_TO_FETCH_QUERY, params={"term": term}).pl().to_dicts()

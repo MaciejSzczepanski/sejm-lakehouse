@@ -5,7 +5,10 @@ During a term these are taken as daily snapshots of the current term (core.deput
 clubs.clubs, clubs.club_members). An ended term no longer changes: the API serves its state
 at the end, so it is taken once per term (closed_term_partition), into the same raw tables as
 the daily snapshots - its partition key is the term ("9"), theirs a day. Staging reads both
-the same way; for a term key the snapshot day is the day it was loaded.
+the same way; for a term key the snapshot day is the day it was loaded. Unlike the daily
+snapshots, which are appended, the state at the end of a term is final: taking a term again
+replaces it (write_mode replace, stated explicitly since the daily assets append to these
+tables).
 
 dbt sees the raw tables as sources of the daily assets only, so these assets show no dbt
 models downstream in the Dagster lineage.
@@ -30,19 +33,27 @@ _COMMON = {
 }
 
 
-@dg.asset(name="deputies_term_end", metadata={"table": "deputies"}, **_COMMON)
+@dg.asset(
+    name="deputies_term_end",
+    metadata={"table": "deputies", "write_mode": "replace"},
+    **_COMMON,
+)
 def deputies_term_end(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     return fetch_deputies(sejm_api.client, term=int(context.partition_key))
 
 
-@dg.asset(name="clubs_term_end", metadata={"table": "clubs"}, **_COMMON)
+@dg.asset(
+    name="clubs_term_end",
+    metadata={"table": "clubs", "write_mode": "replace"},
+    **_COMMON,
+)
 def clubs_term_end(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     return fetch_clubs(sejm_api.client, term=int(context.partition_key))
 
 
 @dg.asset(
     name="clubs_members_term_end",
-    metadata={"table": "clubs_members"},
+    metadata={"table": "clubs_members", "write_mode": "replace"},
     ins={"clubs": dg.AssetIn(key=clubs_term_end.key)},
     **_COMMON,
 )

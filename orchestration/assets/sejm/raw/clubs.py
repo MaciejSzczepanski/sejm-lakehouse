@@ -4,8 +4,10 @@ The API has no history of clubs: clubs lists the clubs that exist on the day, an
 clubs/{club}/members the members of such a club over the term (with join and leave dates).
 A club dissolved during the term disappears with its members - so the only record of it is a
 snapshot taken while it existed. Both assets are therefore partitioned by day and take the
-state of today only, like raw.deputies; staging puts the snapshots together (the lifetime of
-every club and membership). Ended terms are taken once, at their end - see term_end.py.
+state of today only, like raw.deputies, appended - every snapshot is kept, a second one of the
+same day too; staging puts the snapshots together (the lifetime of every club and membership,
+with the attributes of its latest record). Ended terms are taken once, at their end - see
+term_end.py.
 """
 
 from datetime import date, datetime
@@ -34,6 +36,7 @@ def _require_today(context: dg.AssetExecutionContext) -> None:
     kinds={"python", "polars"},
     name="clubs",
     io_manager_key="lake_io_manager",
+    metadata={"write_mode": "append"},
     pool=SEJM_API_POOL,
     partitions_def=daily_ingestion_partition,
     group_name="sejm",
@@ -48,6 +51,7 @@ def clubs(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     kinds={"python", "polars"},
     name="clubs_members",
     io_manager_key="lake_io_manager",
+    metadata={"write_mode": "append"},
     pool=SEJM_API_POOL,
     partitions_def=daily_ingestion_partition,
     group_name="sejm",

@@ -21,7 +21,7 @@ class PrintCoverConfig(dg.Config):
     group_name="sejm",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
-    metadata={"write_mode": "upsert", "primary_key": "print_file_key"},
+    metadata={"write_mode": "append"},
     deps=[dg.AssetKey(["raw", "print_files"])],
 )
 def print_cover_texts(
@@ -34,20 +34,43 @@ def print_cover_texts(
     submitting deputies sign. A page with a text layer is read from it, a scanned one is
     OCR-ed (Tesseract, Polish); text_source says which. No API calls.
 
-    Incremental, one row per print upserted on print_file_key: a run reads the files not
-    read yet, those downloaded again (another sha256) and those that failed (read_error,
-    retried); reread_all reads the whole term."""
+    Incremental, appended: a run reads the files not read yet, those downloaded again
+    (another sha256) and those that failed (read_error, retried); reread_all reads the whole
+    term. Each read adds a row, the latest row of a print is its current reading."""
     term = int(context.partition_key)
     ocr = TesseractOcr()
     with lake.connect() as con:
         files = con.sql(
             """
+-- both tables are appended: the latest download attempt and the latest reading of a print
+WITH files AS (
+    SELECT DISTINCT ON (print_file_key)
+        print_file_key,
+        term,
+        print_number,
+        file_path,
+        sha256,
+        http_status
+    FROM raw.print_files
+    WHERE term = $term
+    ORDER BY print_file_key, _loaded_at DESC
+),
+
+covers AS (
+    SELECT DISTINCT ON (print_file_key)
+        print_file_key,
+        file_sha256,
+        read_error
+    FROM derived.print_cover_texts
+    WHERE term = $term
+    ORDER BY print_file_key, _loaded_at DESC
+)
+
 SELECT f.print_file_key, f.term, f.print_number, f.file_path, f.sha256
-FROM raw.print_files AS f
-LEFT JOIN derived.print_cover_texts AS c ON f.print_file_key = c.print_file_key
+FROM files AS f
+LEFT JOIN covers AS c ON f.print_file_key = c.print_file_key
 WHERE
-    f.term = $term
-    AND f.http_status = 200
+    f.http_status = 200
     AND (
         $reread_all
         OR c.print_file_key IS NULL

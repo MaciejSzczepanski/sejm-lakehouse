@@ -15,6 +15,3 @@ Katalog `data/ducklake/` rośnie przez zachowywane snapshoty (szczególnie po pr
 
 
 ## Optymalizacja zaciągania raw__process_details - skorzystanie z flagi lastModified/changeDate
-
-
-## append zamiast upsert i deduplikacja

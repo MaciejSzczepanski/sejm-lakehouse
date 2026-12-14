@@ -32,8 +32,9 @@ def _max_last_modified(
     io_manager_key="lake_io_manager",
     metadata={
         "column_renames": {"body": "text_raw"},
-        "write_mode": "upsert",
-        "primary_key": "interpellation_key",
+        # Incremental: only inquiries modified since the last load are fetched, each one
+        # appended as a new version; staging keeps the latest (last_modified, then load).
+        "write_mode": "append",
     },
     pool=SEJM_API_POOL,
 )
@@ -59,8 +60,9 @@ def interpellations(
     io_manager_key="lake_io_manager",
     metadata={
         "column_renames": {"body": "text_raw"},
-        "write_mode": "upsert",
-        "primary_key": "written_question_key",
+        # Incremental: only inquiries modified since the last load are fetched, each one
+        # appended as a new version; staging keeps the latest (last_modified, then load).
+        "write_mode": "append",
     },
     pool=SEJM_API_POOL,
 )

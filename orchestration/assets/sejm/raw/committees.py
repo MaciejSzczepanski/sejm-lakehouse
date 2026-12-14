@@ -177,10 +177,8 @@ def committees_members(
     partitions_def=term_partition,
     group_name="sejm",
     key_prefix="raw",
-    metadata={
-        "write_mode": "upsert",
-        "primary_key": "committee_sitting_key",
-    },
+    # A log of fetch attempts: a row per attempt, never changed (see the docstring).
+    metadata={"write_mode": "append"},
     # Only the table has to be there - the sittings to fetch are queried below, so loading
     # the partition through the IO manager would be wasted.
     deps=[commmittes_sittings],
@@ -196,12 +194,26 @@ def committe_sitting_html(
     The API publishes the record days or weeks after the sitting and answers 404 until then.
     Each run fetches the sittings with no row yet, and those that got a 404 last time while
     they're at most `retry_404_days` old - after that the record is taken as never published
-    and the sitting is left with its last 404. The upsert keeps one row per sitting holding
-    the latest attempt (html NULL while http_status is 404).
+    and the sitting is left with its last 404.
+
+    Every attempt is appended as a row (html NULL while http_status is 404) carrying the
+    running state - attempts so far, first and this attempt's time - so the latest row of a
+    sitting is its state, and the earlier ones are the history of how it got there.
     """
     term = int(context.partition_key)
     # The key comes from raw.committees_sittings, so both tables always hash it the same way.
     query = """
+WITH latest_attempts AS (
+    SELECT DISTINCT ON (committee_sitting_key)
+        committee_sitting_key,
+        http_status,
+        attempts,
+        first_attempt_at
+    FROM raw.committee_sitting_html
+    WHERE term = $term
+    ORDER BY committee_sitting_key, _loaded_at DESC
+)
+
 SELECT
     s.committee_sitting_key,
     s.term,
@@ -210,7 +222,7 @@ SELECT
     h.attempts,
     h.first_attempt_at
 FROM raw.committees_sittings AS s
-LEFT JOIN raw.committee_sitting_html AS h USING (committee_sitting_key)
+LEFT JOIN latest_attempts AS h USING (committee_sitting_key)
 WHERE
     s.term = $term
     AND (
