@@ -1,0 +1,225 @@
+import altair as alt
+import polars as pl
+import streamlit as st
+from common import (
+    CLUB_SLOTS,
+    club_scale,
+    data_view,
+    fmt_int,
+    fmt_pct,
+    fold_club,
+    line_kind_filter,
+    query,
+    rows_height,
+    show,
+    term_filter,
+)
+
+term = term_filter()
+
+st.title("Dyscyplina klubowa")
+st.caption(
+    "Głosy posłów wbrew linii własnego klubu (`obt_sejm__deputy_party_discipline`, wiersze, "
+    "w których klub posła to klub porównywany). Liczą się tylko głosy oddane (bez nieobecności) "
+    "w głosowaniach, w których klub miał linię; głos „wbrew” to inna opcja niż linia. "
+    "Niezrzeszeni (`niez.`) nie są klubem i nie mają linii, więc ich tu nie ma."
+)
+
+f1, f2 = st.columns([2, 3])
+stem, suffix = line_kind_filter(f1)
+line = f"voting_line_{stem}{suffix}"
+
+bounds = query(
+    "select min(voted_date), max(voted_date) from marts.obt_sejm__deputy_party_discipline where term = $1",
+    [term],
+).row(0)
+if bounds[0] is None:
+    st.info("Brak głosowań dla tej kadencji.")
+    st.stop()
+date_from, date_to = f2.slider(
+    "Okres", min_value=bounds[0], max_value=bounds[1], value=bounds, format="MM.YYYY"
+)
+
+# Shared predicates: own club, the club had a line, the deputy voted.
+BASE = f"""
+    from marts.obt_sejm__deputy_party_discipline
+    where term = $1 and deputy_club = voting_club and deputy_club <> 'niez.'
+      and voted_date between $2 and $3
+      and {line} not in ('no_line', 'ABSENT') and vote <> 'ABSENT'
+"""
+REBEL = f"vote <> {line}"
+params = [term, date_from, date_to]
+
+by_club = query(
+    f"""
+    select deputy_club as club, count(*) as votes, count(*) filter (where {REBEL}) as rebel_votes,
+           count(distinct deputy_id) as deputies
+    {BASE}
+    group by all
+    """,
+    params,
+).with_columns((pl.col("rebel_votes") / pl.col("votes")).alias("rebel_share"))
+
+total_votes, total_rebel = by_club["votes"].sum(), by_club["rebel_votes"].sum()
+m1, m2, m3 = st.columns(3)
+m1.metric("Głosy oddane w klubach z linią", fmt_int(total_votes))
+m2.metric("Głosy wbrew linii", fmt_int(total_rebel))
+m3.metric(
+    "Udział głosów wbrew linii",
+    fmt_pct(total_rebel / total_votes if total_votes else None, 2),
+)
+
+st.subheader("Kluby")
+min_votes = st.number_input(
+    "Pokaż kluby z co najmniej tyloma głosami", min_value=0, value=5000, step=1000
+)
+clubs = by_club.filter(pl.col("votes") >= min_votes).sort(
+    "rebel_share", descending=True
+)
+if clubs.is_empty():
+    st.info("Żaden klub nie spełnia warunku.")
+else:
+    clubs = clubs.with_columns(fold_club("club").alias("color_club"))
+    show(
+        alt.Chart(clubs)
+        .mark_bar(
+            cornerRadiusTopRight=4, cornerRadiusBottomRight=4, height={"band": 0.8}
+        )
+        .encode(
+            y=alt.Y("club:N", sort="-x", title=None),
+            x=alt.X(
+                "rebel_share:Q", title="Głosy wbrew linii", axis=alt.Axis(format="%")
+            ),
+            color=alt.Color(
+                "color_club:N",
+                scale=club_scale(clubs["color_club"].unique()),
+                legend=None,
+            ),
+            tooltip=[
+                alt.Tooltip("club:N", title="Klub"),
+                alt.Tooltip("rebel_share:Q", title="Wbrew linii", format=".2%"),
+                alt.Tooltip("rebel_votes:Q", title="Głosy wbrew", format=",d"),
+                alt.Tooltip("votes:Q", title="Głosy oddane", format=",d"),
+                alt.Tooltip("deputies:Q", title="Posłowie"),
+            ],
+        )
+        .properties(height=rows_height(len(clubs)))
+    )
+    data_view(clubs.drop("color_club"))
+
+st.subheader("W czasie")
+monthly = (
+    query(
+        f"""
+    select date_trunc('month', voted_date)::date as month, deputy_club as club,
+           count(*) as votes, count(*) filter (where {REBEL}) as rebel_votes
+    {BASE}
+    group by all
+    having count(*) >= 500
+    order by month
+    """,
+        params,
+    )
+    .filter(pl.col("club").is_in(list(CLUB_SLOTS)))
+    .with_columns((pl.col("rebel_votes") / pl.col("votes")).alias("rebel_share"))
+)
+st.caption("Kluby z własnym kolorem; miesiące z co najmniej 500 głosami klubu.")
+if not monthly.is_empty():
+    base = alt.Chart(monthly).encode(
+        x=alt.X("month:T", title=None, axis=alt.Axis(format="%m.%Y")),
+        y=alt.Y("rebel_share:Q", title="Głosy wbrew linii", axis=alt.Axis(format="%")),
+        color=alt.Color(
+            "club:N", scale=club_scale(monthly["club"].unique()), title="Klub"
+        ),
+        tooltip=[
+            alt.Tooltip("club:N", title="Klub"),
+            alt.Tooltip("month:T", title="Miesiąc", format="%m.%Y"),
+            alt.Tooltip("rebel_share:Q", title="Wbrew linii", format=".2%"),
+            alt.Tooltip("rebel_votes:Q", title="Głosy wbrew", format=",d"),
+        ],
+    )
+    show(
+        (
+            base.mark_line(strokeWidth=2) + base.mark_point(size=40, filled=True)
+        ).properties(height=300)
+    )
+    data_view(
+        monthly.pivot(on="club", index="month", values="rebel_share").sort("month")
+    )
+
+st.subheader("Posłowie")
+deputies = query(
+    f"""
+    with votes as (
+        select deputy_id, count(*) as votes, count(*) filter (where {REBEL}) as rebel_votes,
+               string_agg(distinct deputy_club, ', ') as clubs
+        {BASE}
+        group by all
+    )
+    select v.deputy_id, d.first_last_name as deputy_name, v.clubs, v.votes, v.rebel_votes,
+           v.rebel_votes / v.votes as rebel_share
+    from votes v
+    left join staging.stg_sejm__deputies d on d.term = $1 and d.deputy_id = v.deputy_id
+    order by rebel_votes desc
+    """,
+    params,
+)
+min_dep_votes = st.number_input(
+    "Min. głosów oddanych posła", min_value=0, value=200, step=50
+)
+shown = deputies.filter(pl.col("votes") >= min_dep_votes)
+st.dataframe(
+    shown,
+    hide_index=True,
+    width="stretch",
+    column_config={
+        "deputy_id": None,
+        "deputy_name": "Poseł",
+        "clubs": "Klub(y)",
+        "votes": st.column_config.NumberColumn("Głosy oddane", format="localized"),
+        "rebel_votes": st.column_config.NumberColumn("Wbrew linii", format="localized"),
+        "rebel_share": st.column_config.ProgressColumn(
+            "Udział wbrew",
+            format="percent",
+            min_value=0.0,
+            max_value=float(shown["rebel_share"].max() or 1.0),
+        ),
+    },
+)
+
+st.subheader("Głosowania wbrew linii wybranego posła")
+names = shown.drop_nulls("deputy_name").sort("deputy_name")
+if names.is_empty():
+    st.stop()
+deputy_id = st.selectbox(
+    "Poseł",
+    names["deputy_id"].to_list(),
+    format_func=dict(zip(names["deputy_id"], names["deputy_name"])).get,
+)
+votes = query(
+    f"""
+    select voted_at, sitting_number, voting_number, deputy_club as club, vote, {line} as club_line,
+           voting_fraction{suffix} as club_fraction, title, topic
+    {BASE} and deputy_id = $4 and {REBEL}
+    order by voted_at desc
+    """,
+    [*params, deputy_id],
+)
+st.dataframe(
+    votes,
+    hide_index=True,
+    width="stretch",
+    column_config={
+        "voted_at": st.column_config.DatetimeColumn("Kiedy", format="DD.MM.YYYY HH:mm"),
+        "sitting_number": "Pos.",
+        "voting_number": "Nr",
+        "club": "Klub",
+        "vote": "Głos posła",
+        "club_line": "Linia klubu",
+        "club_fraction": st.column_config.NumberColumn(
+            "Spójność klubu", format="percent"
+        ),
+        "title": st.column_config.TextColumn("Tytuł", width="large"),
+        "topic": st.column_config.TextColumn("Temat", width="large"),
+    },
+)

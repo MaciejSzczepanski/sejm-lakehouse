@@ -23,6 +23,8 @@ DAGSTER_SERVICES := dagster-webserver dagster-daemon orchestration-code
 BACKUP_DIR       ?= backups
 DB               ?= all
 DBT_DOCS_PORT    ?= 8081
+APP_PORT         ?= 8503
+APP_ADDRESS      ?= 127.0.0.1
 space            := $(subst ,, )
 # Maps DB=ducklake|dagster|warehouse onto the <DB>_PG_* variables of the env file.
 DB_PREFIX        = $(shell echo $(DB) | tr a-z A-Z)_PG
@@ -39,7 +41,7 @@ endef
 .PHONY: help env-check data-perms up down build logs ps \
         db-bootstrap db-upgrade db-revision db-current db-history \
         lake-import lake-sql \
-        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload
+        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app
 
 ##@ General
 
@@ -56,6 +58,8 @@ help: ## Show this help: targets, variables and examples
 		"FILE" "dump file for db-restore" \
 		"ARGS" "arguments for dbt, e.g. ARGS=\"build -s stg_sejm__prints\"" \
 		"DBT_DOCS_PORT" "port for dbt-serve (current: $(DBT_DOCS_PORT))" \
+		"APP_PORT" "port for app on the host (current: $(APP_PORT)); the compose service: APP_HOST_PORT, default 8502" \
+		"APP_ADDRESS" "address app listens on (current: $(APP_ADDRESS); 0.0.0.0 for the network)" \
 		"BACKUP_DIR" "where db-dump writes (current: $(BACKUP_DIR))" \
 		"SERVICE" "single service for logs" \
 		"YES" "YES=1 skips the confirmation of db-reset/db-wipe"
@@ -64,6 +68,7 @@ help: ## Show this help: targets, variables and examples
 		"make up" \
 		"make dbt ARGS=\"build -s staging\"" \
 		"make dbt-serve" \
+		"make app" \
 		"make db-revision MSG=\"add votes table\"" \
 		"make lake-sql" \
 		"make db-dump DB=ducklake" \
@@ -147,6 +152,15 @@ dbt-serve: env-check ## Generate and serve dbt docs (lineage graph) on DBT_DOCS_
 dbt-reload: env-check ## Re-parse transform/ in the code server so Dagster sees changed models
 	$(COMPOSE) exec orchestration-code rm -rf /tmp/dbt/target
 	$(COMPOSE) restart orchestration-code
+
+##@ Presentation (app/)
+
+# Reads the marts through a READ_ONLY attach of the lake (app/common.py), so it can run while
+# Dagster and dbt write. `make up` also runs it as the compose service `app` (APP_HOST_PORT,
+# default 8502); this target is for working on the app with the local venv, on another port.
+app: env-check ## Streamlit app on the host, APP_PORT (the stack serves it too: service app, APP_HOST_PORT)
+	PYTHONPATH=src uv run --env-file $(ENV_FILE) --group app streamlit run app/streamlit_app.py \
+		--server.port $(APP_PORT) --server.address $(APP_ADDRESS) --server.headless true --browser.gatherUsageStats false
 
 ##@ Dumps
 

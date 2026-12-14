@@ -5,6 +5,7 @@
 - `src/mpwi_ai_1_1/` — logika biznesowa, niezależna od frameworka orkiestracji.
 - `orchestration/` — kod Dagstera (assety, definicje, konfiguracja wdrożenia), który wywołuje logikę z `src/`.
 - `transform/` — projekt dbt (modele SQL na hurtowni DuckLake), widoczny w Dagsterze jako assety.
+- `app/` — warstwa prezentacji: aplikacja Streamlit nad martami dbt.
 
 ## dbt (`transform/`)
 
@@ -60,6 +61,43 @@ wtedy model razem ze wszystkim, co od niego zależy:
 ```bash
 make dbt ARGS="build --full-refresh -s int_sejm__deputy_voting_electronic+ int_sejm__deputy_voting_list+"
 ```
+
+## Warstwa prezentacji (`app/`, Streamlit)
+
+Aplikacja jest serwisem `app` w docker-compose: `make up` ją buduje i uruchamia pod
+[http://localhost:8502](http://localhost:8502) (port zmienia `APP_HOST_PORT` w pliku env). Kontener
+dostaje z pliku env tylko połączenie z katalogiem (`DUCKLAKE_PG_*`), lake montuje tylko do odczytu, a
+`src/` i `app/` są podmontowane z hosta, więc zmiany w kodzie widać bez przebudowy obrazu. Obraz
+(`app/Dockerfile`) instaluje tylko grupę zależności `app`, bez Dagstera i dbt.
+
+Do pracy nad aplikacją bez Dockera:
+
+```bash
+uv sync --group app
+make app                        # http://localhost:8503 (APP_PORT; APP_ADDRESS=0.0.0.0 udostępnia w sieci)
+```
+
+W obu przypadkach aplikacja czyta hurtownię tak jak dbt: własne DuckDB w pamięci z lake podpiętym
+przez `connect_lake(read_only=True)`. Podpięcie
+`READ_ONLY` sprawia, że żaden zapis nie przejdzie, więc aplikacja może działać obok runów Dagstera i dbt.
+Czyta tylko schemat `marts` (oraz `staging.stg_sejm__deputies` dla nazwisk i `seeds.terms`). Wyniki
+zapytań są cache'owane przez 15 minut (`CACHE_TTL_SECONDS` w `app/common.py`), więc nowy build dbt
+widać w aplikacji najpóźniej po tym czasie.
+
+| strona | mart |
+|---|---|
+| Przegląd | liczby i aktywność miesięczna ze wszystkich martów, świeżość danych |
+| Zgodność klubów | `agg_sejm__club_pair_votings`, `obt_sejm__club_voting_comparison` |
+| Dyscyplina klubowa | `obt_sejm__deputy_party_discipline` |
+| Proces legislacyjny | `obt_sejm__legislative_process` |
+| Interpelacje i zapytania | `agg_sejm__club_daily_inquiries`, `obt_sejm__inquiry` |
+| Wystąpienia | `obt_sejm__statements` |
+| Okrzyki z sali | `obt_sejm__statement_interjections`, `agg_sejm__deputy_pair_interjections` |
+| Posiedzenia komisji | `obt_sejm__committee_sittings`, `obt_sejm__committee_deputy_activity` |
+
+`app/streamlit_app.py` to punkt wejścia (nawigacja), strony leżą w `app/views/`, a połączenie,
+filtry (kadencja, definicja linii klubu) i kolory klubów w `app/common.py`. Kolor należy do klubu, a
+nie do jego miejsca w rankingu. Kluby bez własnego koloru (małe, `niez.`) są zbierane w „Inne”.
 
 ## Hurtownia: DuckDB + DuckLake
 
@@ -122,6 +160,8 @@ Architektura:
   jego sukcesie.
 - `orchestration-code`: serwer gRPC serwujący kod z `orchestration/`.
 - `dagster-webserver` i `dagster-daemon`.
+- `app`: aplikacja Streamlit nad martami (port `APP_HOST_PORT`, domyślnie 8502), patrz
+  [Warstwa prezentacji](#warstwa-prezentacji-app-streamlit).
 
 ### Dzienne snapshoty (posłowie, kluby)
 

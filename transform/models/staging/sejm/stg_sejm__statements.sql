@@ -24,7 +24,10 @@ select
     secretary as is_secretary,
     unspoken as is_unspoken,
     start_date_time as started_at,
-    end_date_time as ended_at,
+    -- The API sometimes gives an end before the start: a garbage date near the epoch
+    -- (1970-1972), an end a few minutes early, or midnight for statement 0. Such an end is
+    -- unknown. An end past midnight of the next day is real and stays.
+    if(end_date_time < start_date_time, null, end_date_time) as ended_at,
     link as api_path,
     _loaded_at as loaded_at
 from source

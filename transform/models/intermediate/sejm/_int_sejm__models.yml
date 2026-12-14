@@ -440,7 +440,9 @@ models:
       - name: speaker_deputy_key
         description: The speaker as a deputy, by member_id; NULL for non-deputies and statement 0.
       - name: duration_seconds
-        description: From started_at to ended_at, as given by the API.
+        description: >
+          From started_at to ended_at; NULL when the end is unknown (stg_sejm__statements
+          drops an API end before the start).
       - name: speaker_turns_count
         description: Turns of the statement speaker - 1 plus one per resumption after an interruption.
         data_tests: [not_null]

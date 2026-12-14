@@ -49,21 +49,24 @@ def data_path() -> str:
     return path.rstrip("/") + "/"
 
 
-def lake_init_sql(prefix: str = "DUCKLAKE_PG") -> list[str]:
+def lake_init_sql(prefix: str = "DUCKLAKE_PG", read_only: bool = False) -> list[str]:
     """Statements that attach the lake as `lake` and make it the default catalog, so
     `raw.deputies` resolves to `lake.raw.deputies`. Needs the ducklake and postgres
-    extensions loaded. `make lake-sql` feeds them to the duckdb CLI."""
+    extensions loaded. `make lake-sql` feeds them to the duckdb CLI. read_only attaches the
+    lake READ_ONLY: any write fails (the Streamlit app reads only)."""
+    options = f"DATA_PATH {sql_literal(data_path())}, META_SECRET {sql_literal(CATALOG_SECRET)}"
+    if read_only:
+        options += ", READ_ONLY"
     return [
         _catalog_secret_sql(prefix),
-        (
-            f"ATTACH 'ducklake:postgres:' AS {LAKE} (DATA_PATH {sql_literal(data_path())}, "
-            f"META_SECRET {sql_literal(CATALOG_SECRET)})"
-        ),
+        f"ATTACH 'ducklake:postgres:' AS {LAKE} ({options})",
         f"USE {LAKE}",
     ]
 
 
-def connect_lake(prefix: str = "DUCKLAKE_PG") -> duckdb.DuckDBPyConnection:
+def connect_lake(
+    prefix: str = "DUCKLAKE_PG", read_only: bool = False
+) -> duckdb.DuckDBPyConnection:
     """In-memory DuckDB with the lake attached (see lake_init_sql)."""
     con = duckdb.connect()
     try:
@@ -73,6 +76,6 @@ def connect_lake(prefix: str = "DUCKLAKE_PG") -> duckdb.DuckDBPyConnection:
         con.execute(
             "INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;"
         )
-    for statement in lake_init_sql(prefix):
+    for statement in lake_init_sql(prefix, read_only):
         con.execute(statement)
     return con

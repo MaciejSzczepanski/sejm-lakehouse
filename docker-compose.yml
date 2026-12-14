@@ -138,3 +138,34 @@ services:
         condition: service_healthy
       orchestration-code:
         condition: service_healthy
+
+  # Presentation layer (app/): Streamlit over the dbt marts on APP_HOST_PORT (default 8502).
+  # It attaches the lake READ_ONLY (app/common.py), so it runs safely next to Dagster and dbt.
+  app:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    restart: unless-stopped
+    # Only the catalog connection, not the whole env file: the app needs no other secret.
+    environment:
+      DUCKLAKE_PG_HOST: postgres
+      DUCKLAKE_PG_PORT: "5432"
+      DUCKLAKE_PG_DB: ${DUCKLAKE_PG_DB:?set DUCKLAKE_PG_DB in the env file}
+      DUCKLAKE_PG_USERNAME: ${DUCKLAKE_PG_USERNAME:?set DUCKLAKE_PG_USERNAME in the env file}
+      DUCKLAKE_PG_PASSWORD: ${DUCKLAKE_PG_PASSWORD:?set DUCKLAKE_PG_PASSWORD in the env file}
+      DUCKLAKE_DATA_PATH: ${DUCKLAKE_DATA_PATH}
+      # src/ and app/ are bind-mounted from the host; don't leave __pycache__ there.
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      # Host code, read-only: Streamlit picks up changes without a rebuild.
+      - ./src:/app/src:ro
+      - ./app:/app/app:ro
+      # The lake at the path the catalog records (see x-lake-volume), read-only here.
+      - ./data/ducklake:${DUCKLAKE_DATA_PATH}:ro
+    ports:
+      - "${APP_HOST_PORT:-8502}:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully

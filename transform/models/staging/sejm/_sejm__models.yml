@@ -77,6 +77,14 @@ models:
           who are deputies; NULL for statement 0 and speakers who are not deputies.
       - name: speaker_function
         description: Function of the speaker as given by the API; NULL for statement 0.
+      - name: ended_at
+        description: >
+          End of the statement as given by the API; NULL when the API gives none or an end
+          before started_at (a 1970-1972 date, an end minutes early, midnight for statement 0).
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= started_at"
       - name: api_path
         description: API path of the statement's transcript, relative to api.sejm.gov.pl/sejm/.
 
