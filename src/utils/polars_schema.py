@@ -6,9 +6,7 @@ import polars as pl
 
 
 def to_snake(name: str) -> str:
-    return re.sub(
-        r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name
-    ).lower()
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower()
 
 
 def _json_dtype(dtype: pl.DataType) -> pl.DataType:
@@ -55,9 +53,7 @@ def _parse_temporal(expr: pl.Expr, dtype: pl.DataType) -> pl.Expr:
             # Preserve struct-level NULL instead of turning it into {null, null, ...}.
             return pl.when(expr.is_not_null()).then(
                 pl.struct(
-                    _parse_temporal(expr.struct.field(f.name), f.dtype).alias(
-                        f.name
-                    )
+                    _parse_temporal(expr.struct.field(f.name), f.dtype).alias(f.name)
                     for f in dtype.fields
                 )
             )

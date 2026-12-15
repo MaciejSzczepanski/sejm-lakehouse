@@ -37,9 +37,7 @@ def sync_voting_partitions(
     """Diff the API's currently known voting days against already-registered dynamic
     partitions and register whatever's new. Returns the newly-registered keys."""
     known = set(instance.get_dynamic_partitions("voting_day"))
-    current = set(
-        list_voting_days(sejm_api.client, term, filter_past=filter_past)
-    )
+    current = set(list_voting_days(sejm_api.client, term, filter_past=filter_past))
     new_keys = sorted(current - known)
     if new_keys:
         instance.add_dynamic_partitions("voting_day", new_keys)

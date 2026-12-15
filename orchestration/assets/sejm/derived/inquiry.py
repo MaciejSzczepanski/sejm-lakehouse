@@ -100,7 +100,9 @@ def inquiry_texts(
         return None
     context.add_output_metadata(
         {
-            "texts": {kind: int((result["kind"] == kind).sum()) for kind in _RAW_SOURCES},
+            "texts": {
+                kind: int((result["kind"] == kind).sum()) for kind in _RAW_SOURCES
+            },
             "median_char_count": int(result["char_count"].median()),
         }
     )
@@ -158,8 +160,7 @@ def inquiry_duplicates(
         {
             "similarity_threshold": config.similarity_threshold,
             "max_edit_words": config.max_edit_words,
-            "duplicate_share": int(result["is_duplicate"].sum())
-            / result.height,
+            "duplicate_share": int(result["is_duplicate"].sum()) / result.height,
         }
     )
     return result

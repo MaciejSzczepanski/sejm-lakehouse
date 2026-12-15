@@ -73,9 +73,7 @@ def connect_lake(
         con.execute("LOAD ducklake; LOAD postgres;")
     except duckdb.Error:
         # Not pre-installed (host venv); the Docker image installs them at build time.
-        con.execute(
-            "INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;"
-        )
+        con.execute("INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;")
     for statement in lake_init_sql(prefix, read_only):
         con.execute(statement)
     return con

@@ -144,6 +144,4 @@ def daily_written_questions_check_sensor(
     lake: DuckLakeResource,
     sejm_api: SejmApiResource,
 ):
-    return _check_inquiry_freshness(
-        context, sejm_api, "writtenQuestions", lake
-    )
+    return _check_inquiry_freshness(context, sejm_api, "writtenQuestions", lake)

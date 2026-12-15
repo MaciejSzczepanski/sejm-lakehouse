@@ -61,9 +61,9 @@ def fetch_statements_for_day(
     response = client.fetch_data(
         f"term{term}/proceedings/{sitting_nr}/{sitting_date}/transcripts"
     )
-    statements_day = from_json(
-        response.json(), schema_transcripts_day
-    ).explode("statements", empty_as_null=False, keep_nulls=False)
+    statements_day = from_json(response.json(), schema_transcripts_day).explode(
+        "statements", empty_as_null=False, keep_nulls=False
+    )
     if statements_day.is_empty():
         return from_json([], schema_statements)
     statements_day_meta = (

@@ -86,9 +86,7 @@ class SejmApiRejected(Exception):
 
 
 class SejmApiNotFound(httpx.HTTPStatusError):
-    def __init__(
-        self, request: httpx.Request, response: httpx.Response, url: str
-    ):
+    def __init__(self, request: httpx.Request, response: httpx.Response, url: str):
         self.url = url
         super().__init__(
             f"SejmApiNotFound on {url}", request=request, response=response
@@ -182,9 +180,7 @@ class SejmApiClient:
         self._proxy = proxy
         self._timeout = timeout
         self._headers = {"User-Agent": user_agent} if user_agent else {}
-        self._client = httpx.Client(
-            timeout=timeout, proxy=proxy, headers=self._headers
-        )
+        self._client = httpx.Client(timeout=timeout, proxy=proxy, headers=self._headers)
 
     @staticmethod
     def _build_url(base_url: str, endpoint: str, term: int | str | None) -> str:
@@ -192,13 +188,9 @@ class SejmApiClient:
         return f"{base_url}/{term_prefix}{endpoint.lstrip('/')}"
 
     @staticmethod
-    def _validate_response(
-        response: httpx.Response, url: str
-    ) -> httpx.Response:
+    def _validate_response(response: httpx.Response, url: str) -> httpx.Response:
         if response.status_code == 404:
-            raise SejmApiNotFound(
-                url=url, response=response, request=response.request
-            )
+            raise SejmApiNotFound(url=url, response=response, request=response.request)
         response.raise_for_status()
         # The WAF answers 200 text/html "<title>Request Rejected</title>..." - match
         # case-insensitively, and report the full URL (query params included).
@@ -233,9 +225,7 @@ class SejmApiClient:
         `endpoint` may also be a full relative path (e.g. an already term-prefixed
         transcript link) - passing term=None leaves it untouched.
         """
-        return self.get(
-            self._build_url(self.base_url, endpoint, term), **kwargs
-        )
+        return self.get(self._build_url(self.base_url, endpoint, term), **kwargs)
 
     @retry(
         stop=stop_after_attempt(3),
@@ -348,8 +338,7 @@ class SejmApiClient:
     ) -> list[httpx.Response | None]:
         """Async batch counterpart of `fetch_data`."""
         urls = [
-            self._build_url(self.base_url, endpoint, term)
-            for endpoint in endpoints
+            self._build_url(self.base_url, endpoint, term) for endpoint in endpoints
         ]
         return await self.aget(
             urls,
@@ -443,21 +432,15 @@ def after_sleep_renewal_session(retry_state: RetryCallState):
             client.new_session()
             try:
                 if "sejm" in retry_state.args[1]:
-                    client.session.get(
-                        "https://sejm.gov.pl", proxies=client.proxies
-                    )
+                    client.session.get("https://sejm.gov.pl", proxies=client.proxies)
                     logger.info("Visited main home page of sejm.gov.pl")
                 elif "senat" in retry_state.args[1]:
-                    client.session.get(
-                        "https://senat.gov.pl", proxies=client.proxies
-                    )
+                    client.session.get("https://senat.gov.pl", proxies=client.proxies)
                     logger.info("Visited home page of senat.gov.pl")
                 sleep(3)
 
             except req.exceptions.RequestException as e:
-                logger.warning(
-                    f"Failed to visit main page during session renewal: {e}"
-                )
+                logger.warning(f"Failed to visit main page during session renewal: {e}")
 
 
 class HTTPClient:
@@ -519,9 +502,7 @@ class HTTPClient:
 
     def new_session(self):
         self.session.close()
-        self.session = req.Session(
-            impersonate=self.impersonate, proxies=self.proxies
-        )
+        self.session = req.Session(impersonate=self.impersonate, proxies=self.proxies)
         self._apply_default_headers()
 
     @retry(
