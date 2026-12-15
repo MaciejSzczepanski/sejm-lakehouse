@@ -1174,7 +1174,7 @@ models:
   - name: stg_sejm__inquiry_duplicates
     description: >
       Near-duplicate flags for interpellations and written questions, one row per
-      (inquiry, author). Computed in Python, see docs/duplikaty_interpelacji.md.
+      (inquiry, author). Computed in Python, see docs/inquiry_duplicates.md.
     columns:
       - name: inquiry_author_key
         description: Surrogate PK (kind, term, inquiry_number, deputy_id).
