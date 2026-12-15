@@ -11,9 +11,18 @@ models:
       through macros/date_columns.sql.
     columns:
       - name: date
+        description: PK, the calendar day.
         data_tests: [unique, not_null]
+      - name: year
+        description: Year.
+      - name: month
+        description: Month, 1-12.
+      - name: day
+        description: Day of the month.
       - name: day_of_week
         description: 0 = Sunday.
+      - name: day_name
+        description: English name of the day of the week, e.g. Monday.
 
   - name: dim_sejm__deputies
     description: >
@@ -26,6 +35,8 @@ models:
       - name: deputy_key
         description: Surrogate PK of `(term, deputy_id)`, as in stg_sejm__deputies.
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: deputy_id
         description: The deputy's number in the term (API MP id).
         data_tests: [not_null]
@@ -34,6 +45,12 @@ models:
         data_tests: [not_null]
       - name: deputy_name_sortable
         description: Last name first, for sorting.
+      - name: first_name
+        description: First name of the deputy.
+      - name: second_name
+        description: Second first name of the deputy; NULL when the API gives none.
+      - name: last_name
+        description: Last name of the deputy.
       - name: current_club_id
         description: The deputy's club now (latest snapshot), not on the day of an event.
       - name: is_deputy_active
@@ -43,8 +60,22 @@ models:
         description: Why the mandate ended (e.g. Zrzeczenie, Zgon); NULL while active.
       - name: mandate_end_description
         description: Description of the mandate end (API waiverDesc).
+      - name: district_number
+        description: Number of the electoral district the deputy was elected in.
+      - name: district_name
+        description: Name of that electoral district, e.g. Katowice.
+      - name: voivodeship
+        description: Voivodeship the deputy was elected in, e.g. śląskie.
       - name: number_of_votes
         description: Votes the deputy got in the election.
+      - name: birth_date
+        description: Date of birth of the deputy.
+      - name: birth_location
+        description: Place of birth of the deputy.
+      - name: education_level
+        description: Education of the deputy as the API words it, e.g. wyższe, średnie ogólne.
+      - name: profession
+        description: Profession of the deputy as the API gives it, e.g. samorządowiec.
 
   - name: dim_sejm__clubs
     description: >
@@ -58,6 +89,8 @@ models:
       - name: club_key
         description: Surrogate PK of `(term, club_id)`, as stg_sejm__clubs.club_key.
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: club_id
         description: The club's id over time, its present short name (KO, PiS, Polska2050, niez.).
         data_tests: [not_null]
@@ -85,11 +118,21 @@ models:
       - name: committee_key
         description: Surrogate PK of `(term, committee_code)`.
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: committee_code
+        description: Code of the committee or subcommittee, e.g. OBN.
       - name: committee_name
+        description: Name of the committee or subcommittee.
         data_tests: [not_null]
+      - name: committee_type
+        description: STANDING, EXTRAORDINARY or INVESTIGATIVE.
+      - name: appointment_date
+        description: Day the committee was appointed.
       - name: parent_committee_code
         description: Committee of a subcommittee; NULL for committees.
       - name: is_subcommittee
+        description: Subcommittee of parent_committee_code.
         data_tests: [not_null]
 
   - name: dim_sejm__sittings
@@ -101,10 +144,17 @@ models:
       - name: sitting_key
         description: Surrogate PK of `(term, sitting_number)`.
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: sitting_number
+        description: Number of the sitting (posiedzenie) within the term.
         data_tests: [not_null]
       - name: sitting_title
         description: Title of the sitting as the API gives it.
+      - name: sitting_dates
+        description: JSON array of the sitting's days (ISO dates).
+      - name: is_current
+        description: The API marks the sitting as the current one.
 
   - name: dim_sejm__votings
     description: >
@@ -116,6 +166,33 @@ models:
       - name: voting_key
         description: Surrogate PK of `(term, sitting_number, sitting_day_number, voting_number)`, as in stg_sejm__votings.
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: sitting_number
+        description: Number of the sitting (posiedzenie) within the term.
+      - name: sitting_day_number
+        description: Number of the day within the sitting, from 1 (API sittingDay).
+      - name: voting_number
+        description: Number of the voting within the sitting; does not restart on its next day.
       - name: voted_date
         description: Day of the voting (voted_at as a date), for dim__dates.
         data_tests: [not_null]
+      - name: voted_at
+        description: Date and time of the voting.
+      - name: majority_type
+        description: >
+          Majority needed, as the API names it, e.g. SIMPLE_MAJORITY, ABSOLUTE_MAJORITY,
+          MAJORITY_THREE_FIFTHS.
+      - name: voting_kind
+        description: >
+          ELECTRONIC, ON_LIST (a choice from a list, e.g. of candidates) or TRADITIONAL (no
+          individual votes recorded).
+      - name: title
+        description: >
+          What the voting belongs to: the agenda item ("Pkt. 5 Sprawozdanie Komisji o ...") or
+          the sitting itself, e.g. for a motion for a break.
+      - name: description
+        description: >
+          Further description of the subject, e.g. wniosek z druku nr 459; NULL on most votings.
+      - name: topic
+        description: What exactly was voted on, e.g. głosowanie nad całością projektu, poprawka 2.

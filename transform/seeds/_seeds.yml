@@ -16,6 +16,13 @@ seeds:
       - dbt_utils.unique_combination_of_columns:
           arguments:
             combination_of_columns: [term, name_label]
+    columns:
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: name_label
+        description: The name exactly as it appears in the source.
+      - name: deputy_id
+        description: The deputy it stands for, number in the term (API MP id).
 
   - name: terms
     description: >
@@ -28,8 +35,10 @@ seeds:
         end_date: date
     columns:
       - name: term
+        description: Number of the term (kadencja).
         data_tests: [unique, not_null]
       - name: start_date
+        description: First day of the term.
         data_tests: [not_null]
       - name: end_date
         description: Last day of the term; empty for the current one.
@@ -55,6 +64,7 @@ seeds:
             combination_of_columns: [stage_level, parent_stage_name, stage_name]
     columns:
       - name: stage_level
+        description: 1 for a stage, 2 for a sub-stage (int_sejm__process_stages.stage_level).
         data_tests:
           - not_null
           - accepted_values:
@@ -65,6 +75,7 @@ seeds:
       - name: stage_type
         description: API stageType, for reading only (not part of the key); empty where the API gives none.
       - name: stage_name
+        description: Name of the stage or sub-stage as the API publishes it.
         data_tests: [not_null]
       - name: milestone
         description: Milestone the stage marks; empty when it marks none.
@@ -114,10 +125,14 @@ seeds:
           arguments:
             combination_of_columns: [term, club_id, valid_from]
     columns:
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: club_id
         description: As int_sejm__deputy_club_periods.club_id.
         data_tests: [not_null]
       - name: valid_from
+        description: First day the club belongs to the coalition.
         data_tests: [not_null]
       - name: valid_to
+        description: First day it no longer belongs to it; 9999-12-31 while it does.
         data_tests: [not_null]

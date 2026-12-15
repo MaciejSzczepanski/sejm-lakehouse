@@ -8,8 +8,8 @@
 --
 -- Most fields are specific to one stage type and NULL elsewhere: decision and
 -- sitting_number to SejmReading, senate_position to SenatePosition, opinion_organ to
--- Opinion, rapporteur and proposal to CommitteeReport, committee_code and referral_type to
--- Referral.
+-- Opinion, rapporteur and proposal to CommitteeReport, committee_code, referral_type and
+-- report_date (the day the committee is recommended to report by) to Referral.
 WITH processes AS (
     SELECT
         process_key,
@@ -187,7 +187,9 @@ SELECT
             THEN {{ dbt_utils.generate_surrogate_key(['term', 'rapporteur_deputy_id']) }}
     END AS rapporteur_deputy_key,
     rapporteur_name,
+    -- Referral: when the committee is to report, not the date of a report
     report_date,
+    -- CommitteeReport
     report_file_url,
     minority_motions_count,
     -- Voting

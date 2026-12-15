@@ -11,14 +11,19 @@ models:
         description: Surrogate PK of `(deputy_key, voting_key)`.
         data_tests: [unique, not_null]
       - name: voting_key
+        description: The voting (stg_sejm__votings.voting_key).
         data_tests: [not_null]
       - name: deputy_key
+        description: The deputy (stg_sejm__deputies.deputy_key).
         data_tests: [not_null]
       - name: deputy_id
         description: The deputy's number in the term (API MP id), as in stg_sejm__deputies.
         data_tests: [not_null]
       - name: vote
+        description: YES, NO, ABSTAIN or ABSENT.
         data_tests: [not_null]
+      - name: club
+        description: The club's name of the day as reported with the vote (e.g. KO, PiS, niez.).
       - name: sitting_day_key
         description: Sitting day (Dagster partition of raw.voting_day) the voting belongs to; the unit of incremental loads.
         data_tests: [not_null]
@@ -36,20 +41,28 @@ models:
         description: Surrogate PK of `(deputy_key, voting_key, option_index)`.
         data_tests: [unique, not_null]
       - name: voting_key
+        description: The voting (stg_sejm__votings.voting_key).
         data_tests: [not_null]
       - name: voting_option_key
         description: Surrogate key of `(voting_key, option_index)`, identifying an option on the list.
         data_tests: [not_null]
       - name: deputy_key
+        description: The deputy (stg_sejm__deputies.deputy_key).
         data_tests: [not_null]
       - name: deputy_id
         description: The deputy's number in the term (API MP id), as in stg_sejm__deputies.
         data_tests: [not_null]
+      - name: club
+        description: The club's name of the day as reported with the vote (e.g. KO, PiS, niez.).
       - name: vote
+        description: >
+          Whether the deputy voted: VOTE_VALID (the choices are in list_vote) or ABSENT.
         data_tests: [not_null]
       - name: option_index
+        description: Number of the option on the list, from 1.
         data_tests: [not_null]
       - name: option_txt
+        description: Text of the option, e.g. the candidate's name.
         data_tests: [not_null]
       - name: list_vote
         description: Deputy's vote for the option (e.g. YES, NO); NULL when the deputy was ABSENT.
@@ -70,6 +83,7 @@ models:
         description: Surrogate PK of `(voting_key, club, vote)`.
         data_tests: [unique, not_null]
       - name: voting_key
+        description: The voting (dim_sejm__votings).
         data_tests: [not_null]
       - name: club
         description: Club abbreviation as reported with the vote (e.g. KO, PiS, niez.).
@@ -98,6 +112,7 @@ models:
         description: sha256 of the record HTML; key of stg_sejm__committee_utterances.
         data_tests: [unique, not_null]
       - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
         data_tests: [not_null]
       - name: meeting_date
         description: Date of the meeting; one per record (a record on two dates fails the unique test).
@@ -131,8 +146,12 @@ models:
         description: Surrogate PK of `(transcript_key, committee_code)`.
         data_tests: [unique, not_null]
       - name: transcript_key
+        description: The meeting, by its record (int_sejm__committee_meetings.transcript_key).
         data_tests: [not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: committee_code
+        description: Code of the committee that took part in the meeting.
         data_tests: [not_null]
       - name: committee_sitting_number
         description: The committee's sitting number for the meeting.
@@ -151,14 +170,25 @@ models:
       9999-12-31.
     columns:
       - name: committee_member_key
+        description: PK, the membership period (stg_sejm__committee_members.committee_member_key).
         data_tests: [unique, not_null]
       - name: deputy_key
+        description: The member (stg_sejm__deputies.deputy_key).
         data_tests: [not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: committee_code
+        description: Code of the committee or subcommittee, e.g. OBN.
       - name: valid_from
+        description: Day the deputy joined the committee.
         data_tests: [not_null]
       - name: valid_to
         description: Day the deputy left the committee (first day without membership), or 9999-12-31.
         data_tests: [not_null]
+      - name: is_current
+        description: The membership has not ended (valid_to 9999-12-31).
+      - name: ended_with_mandate
+        description: The membership ended because the deputy's mandate expired.
 
   - name: int_sejm__committee_member_functions
     description: >
@@ -166,15 +196,30 @@ models:
       function period, half-open [valid_from, valid_to) like the memberships.
     columns:
       - name: committee_member_function_key
+        description: Surrogate PK (committee_member_key, appointment date, function_type).
         data_tests: [unique, not_null]
+      - name: committee_member_key
+        description: Membership period the function was held in (int_sejm__committee_memberships).
+      - name: deputy_key
+        description: The member (stg_sejm__deputies.deputy_key).
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: committee_code
+        description: Code of the committee or subcommittee, e.g. OBN.
       - name: function_type
+        description: "The function: member, deputy_chairman or chairman."
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [member, deputy_chairman, chairman]
+      - name: function_name
+        description: The function as the API words it, e.g. członek, zastępca przewodniczącego.
       - name: valid_from
+        description: Day the function started.
         data_tests: [not_null]
+      - name: valid_to
+        description: First day without the function, or 9999-12-31 while held.
 
   - name: int_sejm__committee_speaker_deputies
     description: >
@@ -186,9 +231,20 @@ models:
           arguments:
             combination_of_columns: [term, name_label]
     columns:
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: name_label
+        description: Name as written in the committee records.
+      - name: candidates_count
+        description: >
+          Deputies the strongest matching rule fits: 1 when resolved, more when ambiguous, 0
+          when no rule fits.
       - name: deputy_key
         description: Deputy of the term; NULL when match_method is ambiguous or unresolved.
       - name: match_method
+        description: >
+          Rule that matched the name, strongest first: alias, exact, tokens, surname_only,
+          fuzzy; ambiguous when it fits several deputies, unresolved when none does.
         data_tests:
           - not_null
           - accepted_values:
@@ -201,20 +257,48 @@ models:
       one row per turn.
     columns:
       - name: utterance_key
+        description: PK, the turn (stg_sejm__committee_utterances.utterance_key).
         data_tests: [unique, not_null]
+      - name: transcript_key
+        description: The meeting's record (int_sejm__committee_meetings.transcript_key).
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: deputy_key
         description: >
           Deputy (stg_sejm__deputies) for turns of deputies and Sejm presidium members whose
           name resolves; NULL otherwise, also for government members who are deputies.
       - name: deputy_match_method
         description: How the name was resolved (int_sejm__committee_speaker_deputies.match_method).
+      - name: club_label
+        description: Club as written in the label - not normalized (e.g. PSL-TD / PSL–TD).
       - name: meeting_date
+        description: Date of the meeting (int_sejm__committee_meetings).
         data_tests: [not_null]
+      - name: utterance_number
+        description: Order of the turn in the record, from 1.
+      - name: speaker_label
+        description: Label as published, without the trailing colon.
+      - name: speaker_type
+        description: Kind of speaker, as stg_sejm__committee_utterances.speaker_type.
+      - name: is_presiding
+        description: Turn of the deputy chairing the meeting.
+      - name: deputy_name
+        description: Name from a deputy or Sejm presidium label; NULL for everyone else.
       - name: labelled_outside_committee
         description: >
           The record labels the speaker "spoza składu". Unreliable at joint meetings; use
           the membership-based flags of fct_sejm__committee_meeting_deputies.
         data_tests: [not_null]
+      - name: government_function
+        description: >
+          Title of a government speaker or ministry official, as in the label; NULL for everyone
+          else.
+      - name: utterance_text
+        description: What was said in the turn.
+      - name: char_count
+        description: Characters of utterance_text.
+      - name: utterance_tokens_count
+        description: Words of utterance_text (macros/count_tokens.sql).
 
   - name: int_sejm__sitting_day_presiding_officers
     description: >
@@ -227,9 +311,17 @@ models:
       has exactly one.
     columns:
       - name: presiding_officer_key
+        description: Surrogate PK (sitting_day_key, presiding_role, presiding_name).
         data_tests: [unique, not_null]
       - name: sitting_day_key
+        description: The sitting day, `term_sitting_date` (stg_sejm__sitting_days.sitting_day_key).
         data_tests: [not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: sitting_number
+        description: Number of the sitting (posiedzenie) within the term.
+      - name: sitting_date
+        description: Day of the sitting.
       - name: presiding_role
         description: >
           marshal (Marszałek Sejmu), vice_marshal (wicemarszałek) or senior_marshal
@@ -251,6 +343,8 @@ models:
               arguments:
                 to: ref('dim_sejm__deputies')
                 field: deputy_key
+      - name: deputy_match_method
+        description: How presiding_name was resolved to a deputy (macros/resolve_deputy_names.sql).
       - name: is_listed
         description: >
           Named in the list of presiding officers in the header of statement 0. Officers not
@@ -276,9 +370,20 @@ models:
           arguments:
             combination_of_columns: [term, name_label]
     columns:
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: name_label
+        description: Name as written in the plenary statements.
+      - name: candidates_count
+        description: >
+          Deputies the strongest matching rule fits: 1 when resolved, more when ambiguous, 0
+          when no rule fits.
       - name: deputy_key
         description: Deputy of the term; NULL when match_method is ambiguous or unresolved.
       - name: match_method
+        description: >
+          Rule that matched the name, strongest first: alias, exact, tokens, surname_only,
+          fuzzy; ambiguous when it fits several deputies, unresolved when none does.
         data_tests:
           - not_null
           - accepted_values:
@@ -293,14 +398,57 @@ models:
       the bare "Marszałek" is the Marshal of the day.
     columns:
       - name: utterance_key
+        description: PK, the turn (stg_sejm__statement_utterances.utterance_key).
         data_tests: [unique, not_null]
       - name: statement_key
+        description: The statement the turn is in (stg_sejm__statements.statement_key).
         data_tests: [not_null]
       - name: sitting_day_key
+        description: The sitting day, `term_sitting_date` (stg_sejm__sitting_days.sitting_day_key).
         data_tests: [not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: sitting_number
+        description: Number of the sitting (posiedzenie) within the term.
+      - name: sitting_date
+        description: Day of the sitting.
+      - name: statement_number
+        description: Number of the statement within the sitting day; 0 is the proceedings record.
       - name: is_proceedings_record
         description: Turn of statement 0, the record of the presiding officers.
         data_tests: [not_null]
+      - name: agenda_item_numbers
+        description: >
+          Numbers of the agenda items the statement is under, BIGINT[]; [] outside the agenda.
+      - name: agenda_title
+        description: Title of the agenda item(s) as published.
+      - name: utterance_number
+        description: Order of the turn in the statement, from 1.
+      - name: is_statement_speaker
+        description: >
+          Turn of the statement's own speaker; false for woven-in turns and throughout statement
+          0.
+      - name: speaker_label
+        description: Label as published, without the trailing colon.
+      - name: speaker_type
+        description: "Kind of speaker: deputy, sejm_presidium, government or other."
+      - name: is_rapporteur
+        description: Turn labelled as the rapporteur's (Poseł Sprawozdawca).
+      - name: is_secretary
+        description: Turn labelled as the secretary's (Sekretarz Poseł).
+      - name: is_unspoken
+        description: Label marked "(tekst niewygłoszony)" - handed in, not delivered.
+      - name: government_function
+        description: >
+          Title of a government speaker, as in the label (premier, minister, sekretarz stanu,
+          ...); NULL for everyone else.
+      - name: utterance_text
+        description: >
+          Text of the turn, one line per paragraph, transcriber's notes in parentheses kept.
+      - name: speech_text
+        description: utterance_text without the transcriber's notes - the speaker's own words.
+      - name: char_count
+        description: Characters of utterance_text.
       - name: speaker_name
         description: >
           From the label; the Marshal of the day for the bare "Marszałek"; the API's name for
@@ -317,16 +465,27 @@ models:
           Words of utterance_text, transcriber's notes included (runs of letters and digits,
           macros/count_tokens.sql) - the counterpart of char_count.
         data_tests: [not_null]
+      - name: speech_char_count
+        description: Characters of speech_text.
       - name: speech_tokens_count
         description: >
           Words of speech_text, the speaker's own words - the counterpart of
           speech_char_count.
         data_tests: [not_null]
+      - name: interjections_count
+        description: Transcriber's notes in the turn, of every kind.
+      - name: linked_statement_numbers
+        description: >
+          Statement 0 only: numbers of the statements the presiding officer gave the floor to
+          after the turn, BIGINT[]; [] elsewhere.
       - name: verbal_interjections_count
+        description: Verbal interjections in the turn (interjection_kind verbal).
         data_tests: [not_null]
       - name: reactions_count
+        description: Reactions of the room noted in the turn (interjection_kind reaction).
         data_tests: [not_null]
       - name: procedural_notes_count
+        description: Procedural notes in the turn (interjection_kind procedural).
         data_tests: [not_null]
 
   - name: int_sejm__deputy_club_periods
@@ -347,8 +506,14 @@ models:
             expression: "valid_from < valid_to"
     columns:
       - name: deputy_key
+        description: The deputy (stg_sejm__deputies.deputy_key).
         data_tests: [not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: club_id
+        description: >
+          The club's id over time, the present one (KO, PiS, Polska2050); niez. outside any
+          club.
         data_tests: [not_null]
       - name: club_key
         description: The club as a key of dim_sejm__clubs, `(term, club_id)`.
@@ -388,12 +553,17 @@ models:
         description: Surrogate PK of `(process_key, stage_position, sub_stage_position)`.
         data_tests: [unique, not_null]
       - name: process_key
+        description: The process (stg_sejm__process_details.process_key).
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_sejm__process_details')
                 field: process_key
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: process_number
+        description: Number of the process - that of the print that started it.
       - name: stage_level
         description: 1 for a stage, 2 for a sub-stage (an entry of the stage's children).
         data_tests:
@@ -410,6 +580,8 @@ models:
         description: 1-based position of the sub-stage within its stage; NULL for stages.
       - name: parent_stage_type
         description: stage_type of the enclosing stage; NULL for stages.
+      - name: parent_stage_name
+        description: stage_name of the enclosing stage; NULL for stages.
       - name: stage_type
         description: >
           API stageType, e.g. Start, ReadingReferral, SejmReading, CommitteeWork,
@@ -421,12 +593,29 @@ models:
         data_tests: [not_null]
       - name: stage_date
         description: NULL on most End stages and some Start / CommitteeWork stages.
+      - name: print_number
+        description: >
+          Print of the stage: the document itself (Start), the committee's report, the Senate's
+          resolution or the President's motion (Veto); NULL elsewhere.
       - name: sub_stages_count
         description: Number of sub-stages of a stage; NULL for sub-stages and for stages without any.
+      - name: sitting_number
+        description: >
+          Sitting of the Sejm at which it was read (SejmReading) or the Senate's position or the
+          President's motion considered; NULL elsewhere.
       - name: decision
         description: Outcome of a SejmReading, e.g. uchwalono, odrzucono.
+      - name: comment
+        description: >
+          API comment on a reading or on considering the Senate's position, e.g. poprawki.
       - name: senate_position
         description: SenatePosition outcome, e.g. nie wniósł poprawek, wniósł poprawki.
+      - name: opinion_organ
+        description: Who gave the opinion of an Opinion stage, e.g. Organizacja samorządowa.
+      - name: document_title
+        description: >
+          Title of the government's position (GovermentPosition), e.g. Stanowisko Rządu do druku
+          nr 1000.
       - name: text_after_third_reading_url
         description: Link to the bill text after the third reading (API textAfter3).
       - name: is_omitted_inconsistent
@@ -435,6 +624,8 @@ models:
         description: Committee a Referral sends the bill to; NULL e.g. for a referral to first reading in the Sejm.
       - name: referral_type
         description: Referral type, e.g. NORMAL, ADDITIONAL, OPINION, WITHDRAWAL.
+      - name: is_sub_committee
+        description: The CommitteeReport is a subcommittee's, not the committee's.
       - name: proposal
         description: The committee's recommendation in a CommitteeReport, e.g. uchwalić projekt ustawy bez poprawek.
       - name: rapporteur_deputy_id
@@ -446,6 +637,16 @@ models:
               arguments:
                 to: ref('dim_sejm__deputies')
                 field: deputy_key
+      - name: rapporteur_name
+        description: Name of the rapporteur of a CommitteeReport, as the API gives it.
+      - name: report_date
+        description: >
+          Day by which a Referral recommends the committee to report (API reportDate) - not the
+          date of a report, which is the CommitteeReport's stage_date.
+      - name: report_file_url
+        description: Link to the PDF of a CommitteeReport.
+      - name: minority_motions_count
+        description: Minority motions (wnioski mniejszości) in a CommitteeReport.
       - name: voting_key
         description: >
           Key of the voting of a Voting sub-stage, as stg_sejm__votings.voting_key (which
@@ -457,6 +658,14 @@ models:
                 field: voting_key
               config:
                 severity: warn
+      - name: voting_sitting_number
+        description: Sitting of the voting of a Voting sub-stage.
+      - name: voting_sitting_day_number
+        description: Day of that sitting, from 1 (API sittingDay).
+      - name: voting_number
+        description: Number of that voting within the sitting.
+      - name: voted_at
+        description: Date and time of that voting.
 
   - name: int_sejm__process_milestones
     description: >
@@ -466,6 +675,7 @@ models:
       is the first date the process reached the milestone; NULL when it has not (yet).
     columns:
       - name: process_key
+        description: PK, the process (stg_sejm__process_details.process_key).
         data_tests:
           - unique
           - not_null
@@ -473,12 +683,43 @@ models:
               arguments:
                 to: ref('stg_sejm__process_details')
                 field: process_key
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: process_number
+        description: Number of the process - that of the print that started it.
       - name: submitted_date
         description: Start stage; NULL on a few processes the API gives no date.
+      - name: government_position_date
+        description: The government's position on the document came in.
+      - name: first_reading_referral_date
+        description: Referral to I reading, in committee or at a sitting of the Sejm.
+      - name: first_reading_date
+        description: >
+          I reading, in committee or at a sitting of the Sejm; the first one when repeated.
       - name: committee_work_date
         description: Start of committee work after I reading (for resolutions, "Rozpatrywanie w komisjach").
+      - name: public_hearing_date
+        description: Public hearing during the committee work after I reading.
       - name: committee_report_date
         description: The committee's report after I reading; later reports (after II reading, on the Senate's amendments) are not milestones.
+      - name: second_reading_date
+        description: II reading; the first one when repeated.
+      - name: third_reading_date
+        description: III reading.
+      - name: senate_position_date
+        description: The Senate took its position on the act.
+      - name: senate_position_consideration_date
+        description: The Sejm considered the Senate's position.
+      - name: to_president_date
+        description: The act was passed to the President for signature.
+      - name: president_signature_date
+        description: The President signed the act.
+      - name: president_veto_date
+        description: The President's motion to reconsider the act (veto).
+      - name: president_to_tribunal_date
+        description: The President referred the act to the Constitutional Tribunal.
+      - name: veto_consideration_date
+        description: The Sejm considered the President's motion (veto).
       - name: end_date
         description: Set only on withdrawn processes, the API leaves the End stage undated otherwise; use closure_date.
       - name: first_reading_venue
@@ -504,6 +745,8 @@ models:
                 field: voting_key
               config:
                 severity: warn
+      - name: third_reading_voted_at
+        description: Date and time of the final vote (III reading).
       - name: senate_position
         description: e.g. nie wniósł poprawek, wniósł poprawki.
       - name: veto_consideration_voting_key
@@ -515,6 +758,8 @@ models:
                 field: voting_key
               config:
                 severity: warn
+      - name: veto_consideration_voted_at
+        description: Date and time of the vote on overriding the President's veto.
       - name: end_outcome
         description: Name of the End stage.
         data_tests:
@@ -538,12 +783,18 @@ models:
             combination_of_columns: [term, club]
     columns:
       - name: voting_club_id_key
+        description: Surrogate PK (term, club).
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
       - name: club
         description: The club's name in the votes (fct_sejm__deputy_votes.club).
         data_tests: [not_null]
       - name: club_id
+        description: The club's id over time, as int_sejm__deputy_club_periods.club_id.
         data_tests: [not_null]
+      - name: votes_count
+        description: Deputies' votes recorded under the name in the term, absences included.
       - name: club_id_share
         description: >
           Share of the votes under the name cast by deputies in club_id that day; below 1 only
@@ -562,7 +813,14 @@ models:
       to deputies, with their club on the receipt day and the club's side.
     columns:
       - name: print_signatory_key
+        description: Surrogate PK (term, print_number, signatory_position).
         data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: print_number
+        description: Sejm print number of the bill or draft resolution.
+      - name: signatory_position
+        description: Place of the signature in the letter, from 1.
       - name: name_label
         description: The name as printed in the letter.
         data_tests: [not_null]
@@ -594,13 +852,30 @@ models:
       Who stands behind a deputies' bill or draft resolution: the signatories' clubs and
       sides, summed up as sponsor_club_mix and sponsor_side (rules in the model header).
     columns:
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: print_number
+        description: Sejm print number of the bill or draft resolution.
       - name: print_sponsor_key
+        description: Surrogate PK (term, print_number).
         data_tests: [unique, not_null]
       - name: parse_status
         description: As stg_sejm__print_cover_texts.parse_status.
         data_tests: [not_null]
+      - name: signatories_count
+        description: Signatures read from the cover letter.
+      - name: resolved_signatories_count
+        description: Signatures resolved to a deputy.
+      - name: coalition_signatories_count
+        description: >
+          Signatories from clubs of the governing coalition on the receipt day (seed
+          coalition_clubs).
+      - name: opposition_signatories_count
+        description: Signatories from any other club on the receipt day, niez. left out.
       - name: sponsor_clubs
         description: Clubs of the signatories, the one with most signatures first; niez. left out.
+      - name: sponsor_clubs_count
+        description: Number of sponsor_clubs (niez. left out); NULL when no signatory is in a club.
       - name: main_club_id
         description: >
           Club with most signatures; NULL on a tie (is_main_club_tied) and when no signatory
@@ -609,6 +884,9 @@ models:
         description: >
           Two or more clubs share the most signatures - no main club, sponsor_clubs lists
           them. NULL when no signatory is in a club.
+      - name: main_club_signatories_count
+        description: >
+          Signatures from the club with most of them - on a tie, from each of the tied clubs.
       - name: main_club_share
         description: >
           Share of all signatures from the club with most of them - on a tie, from each of the
@@ -616,6 +894,9 @@ models:
       - name: unaffiliated_signatories_count
         description: Resolved signatories outside any club (niez.) on the receipt day.
       - name: sponsor_club_mix
+        description: >
+          Whether the signatories are from one club or more, niez. left out; NULL when none is
+          in a club.
         data_tests:
           - accepted_values:
               arguments:
