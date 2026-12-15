@@ -3,7 +3,11 @@ from datetime import datetime, timedelta
 import dagster as dg
 
 from orchestration.assets.sejm.partitions import term_partition
-from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
+from orchestration.resources import (
+    SEJM_API_POOL,
+    DuckLakeResource,
+    SejmApiResource,
+)
 from sejm.ingestion.config import CURRENT_TERM
 from sejm.ingestion.inquiry import (
     INQUIRY_TABLES,
@@ -17,11 +21,11 @@ def _max_last_modified(
     lake: DuckLakeResource, kind: InquiryKind, term: int
 ) -> datetime | None:
     with lake.connect() as con:
-        (last_modified,) = con.execute(
+        row = con.execute(
             f"SELECT MAX(last_modified) FROM raw.{INQUIRY_TABLES[kind]} WHERE term = $term",
             {"term": term},
         ).fetchone()
-    return last_modified
+    return row[0] if row else None
 
 
 @dg.asset(
@@ -144,6 +148,4 @@ def daily_written_questions_check_sensor(
     lake: DuckLakeResource,
     sejm_api: SejmApiResource,
 ):
-    return _check_inquiry_freshness(
-        context, sejm_api, "writtenQuestions", lake
-    )
+    return _check_inquiry_freshness(context, sejm_api, "writtenQuestions", lake)
