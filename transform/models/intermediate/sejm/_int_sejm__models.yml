@@ -140,9 +140,6 @@ models:
       - name: committee_sitting_key
         description: The committee's sitting (stg_sejm__committee_sittings).
         data_tests: [not_null]
-      - name: has_record
-        description: The API published the record under this committee's sitting.
-        data_tests: [not_null]
       - name: meeting_committees_count
         description: Number of committees of the meeting.
         data_tests: [not_null]

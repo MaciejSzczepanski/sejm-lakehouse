@@ -20,7 +20,18 @@ WITH covers AS (
 ),
 
 signatories AS (
-    SELECT * FROM {{ ref('int_sejm__print_signatories') }}
+    SELECT
+        print_signatory_key,
+        term,
+        print_number,
+        signatory_position,
+        name_label,
+        deputy_key,
+        match_method,
+        receipt_date,
+        club_id,
+        club_side
+    FROM {{ ref('int_sejm__print_signatories') }}
 ),
 
 club_counts AS (
