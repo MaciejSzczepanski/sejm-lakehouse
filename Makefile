@@ -10,15 +10,13 @@ HOST_GID := $(shell id -g)
 COMPOSE  := ENV_FILE=$(ENV_FILE) HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
             docker compose --env-file $(ENV_FILE)
 MIGRATE  := $(COMPOSE) run --rm migrate python -m sejm.lake.migrate
-# Host-side tools (dbt, lake-import, lake-sql) use the local venv against the published
+# Host-side tools (dbt, lake-sql) use the local venv against the published
 # Postgres port; the env file's DUCKLAKE_PG_HOST/PORT are the host-side values.
 HOST_PY  := PYTHONPATH=src uv run --env-file $(ENV_FILE) python
 DBT      := DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run --env-file $(ENV_FILE) dbt
 
-# Databases of the Postgres cluster. warehouse is the pre-DuckLake warehouse, kept only until
-# `make lake-import` has copied it; DB=all leaves it out.
+# Databases of the Postgres cluster.
 DATABASES        := ducklake dagster
-ALL_DATABASES    := $(DATABASES) warehouse
 DAGSTER_SERVICES := dagster-webserver dagster-daemon orchestration-code
 BACKUP_DIR       ?= backups
 DB               ?= all
@@ -26,7 +24,7 @@ DBT_DOCS_PORT    ?= 8081
 APP_PORT         ?= 8503
 APP_ADDRESS      ?= 127.0.0.1
 space            := $(subst ,, )
-# Maps DB=ducklake|dagster|warehouse onto the <DB>_PG_* variables of the env file.
+# Maps DB=ducklake|dagster onto the <DB>_PG_* variables of the env file.
 DB_PREFIX        = $(shell echo $(DB) | tr a-z A-Z)_PG
 # DB=all expands to every database, anything else to itself.
 SELECTED_DBS      = $(if $(filter all,$(DB)),$(DATABASES),$(DB))
@@ -40,7 +38,7 @@ endef
 .DEFAULT_GOAL := help
 .PHONY: help env-check data-perms up down build logs ps \
         db-bootstrap db-upgrade db-revision db-current db-history \
-        lake-import lake-sql \
+        lake-sql \
         db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app
 
 ##@ General
@@ -53,7 +51,7 @@ help: ## Show this help: targets, variables and examples
 	@printf "\n\033[1mVariables\033[0m\n"
 	@printf "  \033[33m%-14s\033[0m %s\n" \
 		"ENV_FILE" "env file with the configuration (current: $(ENV_FILE))" \
-		"DB" "database: $(subst $(space),|,$(ALL_DATABASES)); db-dump also takes all (default)" \
+		"DB" "database: $(subst $(space),|,$(DATABASES)); db-dump and db-reset also take all (default)" \
 		"MSG" "message for db-revision" \
 		"FILE" "dump file for db-restore" \
 		"ARGS" "arguments for dbt, e.g. ARGS=\"build -s stg_sejm__prints\"" \
@@ -132,9 +130,6 @@ db-current: env-check ## Last applied lake migration
 db-history: env-check ## Lake migrations, applied or pending
 	$(MIGRATE) history
 
-lake-import: env-check ## One-off copy of the old warehouse DB (WAREHOUSE_PG_*) into the lake; ARGS=--truncate
-	$(HOST_PY) -m sejm.lake.copy_from_postgres $(ARGS)
-
 lake-sql: env-check ## Interactive duckdb CLI with the lake attached (default catalog)
 	@bash -c 'duckdb -init <($(HOST_PY) -c "from utils.db import lake_init_sql; \
 		print(\"INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;\"); \
@@ -165,13 +160,13 @@ app: env-check ## Streamlit app on the host, APP_PORT (the stack serves it too: 
 ##@ Dumps
 
 _require-single-db:
-	@case " $(ALL_DATABASES) " in *" $(DB) "*) ;; \
-		*) echo "DB must be one of: $(ALL_DATABASES) (got '$(DB)')"; exit 1;; esac
+	@case " $(DATABASES) " in *" $(DB) "*) ;; \
+		*) echo "DB must be one of: $(DATABASES) (got '$(DB)')"; exit 1;; esac
 
 # DB=ducklake dumps the catalog only: a full lake backup is that dump plus data/ducklake,
 # both taken while Dagster is stopped (see README).
 ifeq ($(DB),all)
-db-dump: env-check ## Dump to BACKUP_DIR (DB=all|ducklake|dagster|warehouse, default all)
+db-dump: env-check ## Dump to BACKUP_DIR (DB=all|ducklake|dagster, default all)
 	@for db in $(DATABASES); do $(MAKE) --no-print-directory db-dump DB=$$db || exit 1; done
 else
 db-dump: env-check _require-single-db
@@ -181,14 +176,14 @@ db-dump: env-check _require-single-db
 		&& echo "$(DB) -> $$file" || { rm -f $$file; exit 1; }
 endif
 
-db-restore: env-check _require-single-db ## Restore DB=ducklake|dagster|warehouse FILE=<dump> (stops Dagster meanwhile)
+db-restore: env-check _require-single-db ## Restore DB=ducklake|dagster FILE=<dump> (stops Dagster meanwhile)
 	@test -f "$(FILE)" || { echo "FILE=<path to .dump> is required"; exit 1; }
 	$(COMPOSE) stop $(DAGSTER_SERVICES)
 	$(COMPOSE) exec -T postgres sh -c 'pg_restore -U "$$POSTGRES_USER" --clean --if-exists \
 		--no-owner --role="$$$(DB_PREFIX)_USERNAME" -d "$$$(DB_PREFIX)_DB"' < $(FILE); \
 	status=$$?; $(COMPOSE) start $(DAGSTER_SERVICES); exit $$status
 
-psql: env-check _require-single-db ## Interactive psql: DB=ducklake|dagster|warehouse
+psql: env-check _require-single-db ## Interactive psql: DB=ducklake|dagster
 	$(COMPOSE) exec postgres sh -c 'psql -U "$$$(DB_PREFIX)_USERNAME" -d "$$$(DB_PREFIX)_DB"'
 
 ##@ Reset

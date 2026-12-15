@@ -248,19 +248,6 @@ make db-current                 # ostatnia wykonana migracja
 make db-history                 # wszystkie migracje: wykonane i oczekujące
 ```
 
-### Przeniesienie danych ze starej bazy `warehouse`
-
-Jednorazowo, dopóki w `.env.dev` są jeszcze zmienne `WAREHOUSE_PG_*` starej hurtowni na Postgresie:
-
-```bash
-make up                         # tworzy bazę ducklake i schemat lake (pierwszy raz: najpierw make db-bootstrap)
-make lake-import                # kopiuje raw/derived i porównuje liczby wierszy (ARGS=--truncate nadpisuje)
-make dbt                        # przebudowa staging/int/marts w lake
-```
-
-Po sprawdzeniu danych można usunąć bazę `warehouse` (`DROP DATABASE` jako superuser) i zmienne
-`WAREHOUSE_PG_*` z pliku env.
-
 ### Zrzut i wczytanie baz
 
 ```bash

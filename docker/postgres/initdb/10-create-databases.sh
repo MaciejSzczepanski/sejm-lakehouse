@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Creates one login role and one database (owned by it) per application: dagster (instance
-# storage) and ducklake (the DuckLake catalog). warehouse - the pre-DuckLake data warehouse,
-# kept until its data is copied with `make lake-import` - only when WAREHOUSE_PG_DB is set.
+# storage) and ducklake (the DuckLake catalog).
 #
 # Idempotent: Postgres runs it automatically only on an empty data directory, and
 # `make db-bootstrap` re-runs it against an existing one.
@@ -34,6 +33,3 @@ create_role_and_db() {
 
 create_role_and_db "$DAGSTER_PG_USERNAME" "$DAGSTER_PG_PASSWORD" "$DAGSTER_PG_DB"
 create_role_and_db "$DUCKLAKE_PG_USERNAME" "$DUCKLAKE_PG_PASSWORD" "$DUCKLAKE_PG_DB"
-if [ -n "${WAREHOUSE_PG_DB:-}" ]; then
-    create_role_and_db "$WAREHOUSE_PG_USERNAME" "$WAREHOUSE_PG_PASSWORD" "$WAREHOUSE_PG_DB"
-fi
