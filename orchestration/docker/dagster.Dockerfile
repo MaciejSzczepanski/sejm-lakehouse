@@ -6,7 +6,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # Dependencies only - deliberately never copy src/ or orchestration/*.py here.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --group orchestration
 
 ENV PATH="/app/.venv/bin:${PATH}" \

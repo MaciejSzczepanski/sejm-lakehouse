@@ -8,7 +8,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 # Only the `app` dependency group: streamlit plus what the app imports (duckdb, polars,
 # pyarrow), at the versions of uv.lock - none of Dagster, dbt or the ingestion stack.
 # uv's download cache lives in a BuildKit cache mount: faster rebuilds, not in the image.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project --only-group app
 

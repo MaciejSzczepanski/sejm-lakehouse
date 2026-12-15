@@ -164,7 +164,7 @@ _require-single-db:
 		*) echo "DB must be one of: $(DATABASES) (got '$(DB)')"; exit 1;; esac
 
 # DB=ducklake dumps the catalog only: a full lake backup is that dump plus data/ducklake,
-# both taken while Dagster is stopped (see README).
+# both taken while Dagster is stopped.
 ifeq ($(DB),all)
 db-dump: env-check ## Dump to BACKUP_DIR (DB=all|ducklake|dagster, default all)
 	@for db in $(DATABASES); do $(MAKE) --no-print-directory db-dump DB=$$db || exit 1; done

@@ -2,7 +2,6 @@
 name = "sejm-lakehouse"
 version = "0.1.0"
 description = "Add your description here"
-readme = "README.md"
 authors = [
     { name = "Maciej Szczepański", email = "maciej@mszczepanski.pl" }
 ]
