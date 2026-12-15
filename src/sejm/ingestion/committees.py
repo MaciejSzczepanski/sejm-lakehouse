@@ -207,9 +207,7 @@ def fetch_committee_sitting_details(
     endpoint = f"committees/{committee_code}/sittings/{sitting_id}"
     response = client.fetch_data(endpoint=endpoint, term=term)
     response.raise_for_status()
-    return from_json(
-        response.json(), schema_committee_sitting_details
-    ).explode("video")
+    return from_json(response.json(), schema_committee_sitting_details).explode("video")
 
 
 def fetch_committee_html(
@@ -231,9 +229,7 @@ async def fetch_committee_htmls(
     on_progress: Callable[[int, int], None] | None = None,
 ) -> list[str | None]:
     """Fetch HTML content for multiple committee sittings concurrently."""
-    endpoints = [
-        f"committees/{code}/sittings/{num}/html" for code, num in sittings
-    ]
+    endpoints = [f"committees/{code}/sittings/{num}/html" for code, num in sittings]
     responses = await client.afetch_data(
         endpoints,
         term=term,

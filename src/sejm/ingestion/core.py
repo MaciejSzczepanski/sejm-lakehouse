@@ -48,9 +48,7 @@ sittings_schema = pl.Schema(
 )
 
 
-def fetch_deputies(
-    client: SejmApiClient, term: int = CURRENT_TERM
-) -> pl.DataFrame:
+def fetch_deputies(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFrame:
     """Fetches snapshot of deputies basic info. The API has no historical query - this is
     always the latest state. (The source asset restricted this to only run for "today" via
     partition-key validation; that's a scheduling concern, not a data-shape one, so it's
@@ -60,23 +58,17 @@ def fetch_deputies(
     records = data.json()
     extra_keys = {k for row in records for k in row} - set(deputies_schema)
     if extra_keys:
-        logger.warning(
-            "Schema has changed: unexpected keys %s", sorted(extra_keys)
-        )
+        logger.warning("Schema has changed: unexpected keys %s", sorted(extra_keys))
     # implement notification on change
     return from_json(records, deputies_schema).with_columns(
         term=pl.lit(term, dtype=pl.Int64),
     )
 
 
-def fetch_sittings(
-    client: SejmApiClient, term: int = CURRENT_TERM
-) -> pl.DataFrame:
+def fetch_sittings(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFrame:
     """Raw data about proceedings"""
     data = client.fetch_data(f"term{term}/proceedings")
-    return from_json(data.json(), sittings_schema).with_columns(
-        term=pl.lit(term)
-    )
+    return from_json(data.json(), sittings_schema).with_columns(term=pl.lit(term))
 
 
 def extract_sitting_days(sittings: pl.DataFrame, term: int) -> pl.DataFrame:
@@ -90,9 +82,7 @@ def extract_sitting_days(sittings: pl.DataFrame, term: int) -> pl.DataFrame:
         .with_columns(pl.col("dates").str.to_date())
     )
 
-    return days.filter(
-        pl.col("dates") <= datetime.now(tz=WARSAW_TZ)
-    ).with_columns(
+    return days.filter(pl.col("dates") <= datetime.now(tz=WARSAW_TZ)).with_columns(
         partition_key=pl.concat_str(
             [pl.lit(str(term)), pl.col("number"), pl.col("dates")],
             separator="_",

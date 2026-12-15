@@ -70,9 +70,7 @@ def committee_transcripts(
     term = int(context.partition_key)
     raw = _load_published_html(lake, term)
     if raw.is_empty():
-        context.log.info(
-            f"no published committee sitting records for term {term}"
-        )
+        context.log.info(f"no published committee sitting records for term {term}")
         return None, None
 
     transcripts, utterances = build_tables(raw)

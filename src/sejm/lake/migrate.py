@@ -30,9 +30,7 @@ def _migrations() -> list[tuple[str, str, Path]]:
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
         match = _FILE_RE.match(path.name)
         if not match:
-            raise SystemExit(
-                f"unexpected file name in {MIGRATIONS_DIR}: {path.name}"
-            )
+            raise SystemExit(f"unexpected file name in {MIGRATIONS_DIR}: {path.name}")
         found.append((match[1], match[2], path))
     versions = [v for v, _, _ in found]
     if len(set(versions)) != len(versions):
@@ -97,11 +95,7 @@ def current() -> None:
 def history() -> None:
     applied = _applied(connect_lake())
     for version, name, _ in _migrations():
-        state = (
-            f"applied {applied[version][1]}"
-            if version in applied
-            else "pending"
-        )
+        state = f"applied {applied[version][1]}" if version in applied else "pending"
         print(f"{version}_{name}: {state}")
 
 
@@ -129,9 +123,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "new":
         new(args.message)
     else:
-        {"upgrade": upgrade, "current": current, "history": history}[
-            args.command
-        ]()
+        {"upgrade": upgrade, "current": current, "history": history}[args.command]()
 
 
 if __name__ == "__main__":

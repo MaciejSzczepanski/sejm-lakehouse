@@ -39,7 +39,7 @@ endef
 .PHONY: help env-check data-perms up down build logs ps \
         db-bootstrap db-upgrade db-revision db-current db-history \
         lake-sql \
-        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app test
+        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app test lint hooks
 
 ##@ General
 
@@ -157,10 +157,17 @@ app: env-check ## Streamlit app on the host, APP_PORT (the stack serves it too: 
 	PYTHONPATH=src uv run --env-file $(ENV_FILE) --group app streamlit run app/streamlit_app.py \
 		--server.port $(APP_PORT) --server.address $(APP_ADDRESS) --server.headless true --browser.gatherUsageStats false
 
-##@ Tests
+##@ Tests and linting
 
 test: ## pytest on the host: ARGS="-k retry" (default: all; no network, no database)
 	uv run pytest $(ARGS)
+
+lint: ## ruff (fixes and formats) and sqlfluff on all tracked files, as the commit hook does
+	uv run pre-commit run --all-files
+
+# --allow-missing-config: branches from before .pre-commit-config.yaml can still be committed to.
+hooks: ## Install the git hook that lints staged files on commit (once per clone)
+	uv run pre-commit install --allow-missing-config
 
 ##@ Dumps
 

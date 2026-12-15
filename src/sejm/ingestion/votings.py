@@ -106,8 +106,7 @@ def list_voting_days(
     response.raise_for_status()
 
     days = [
-        "_".join([str(term), str(x["proceeding"]), x["date"]])
-        for x in response.json()
+        "_".join([str(term), str(x["proceeding"]), x["date"]]) for x in response.json()
     ]
 
     if filter_past:
@@ -128,9 +127,7 @@ def fetch_voting_day(
     voting_list.raise_for_status()
 
     votings_sitting = from_json(voting_list.json(), _VOTING_LIST_SCHEMA)
-    daily_votings_df = votings_sitting.filter(
-        pl.col("date").dt.date() == voting_date
-    )
+    daily_votings_df = votings_sitting.filter(pl.col("date").dt.date() == voting_date)
 
     votings_daile_records = []
     for voting in daily_votings_df.iter_rows(named=True):

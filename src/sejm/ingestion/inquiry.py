@@ -88,9 +88,7 @@ schema_interpellation = pl.Schema(
                     "receiptDate": pl.String,
                     "sentDate": pl.String,
                     "lastModified": pl.String,
-                    "links": pl.List(
-                        pl.Struct({"href": pl.String, "rel": pl.String})
-                    ),
+                    "links": pl.List(pl.Struct({"href": pl.String, "rel": pl.String})),
                     "replies": _replies_dtype,
                 }
             )
@@ -131,9 +129,7 @@ def fetch_inquiries_list(
         if sent_date_to:
             params["till"] = sent_date_to.strftime("%Y-%m-%dT%H:%M:%S")
         if modified_since:
-            params["modifiedSince"] = modified_since.strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
+            params["modifiedSince"] = modified_since.strftime("%Y-%m-%dT%H:%M:%S")
 
         payload = client.fetch_data(kind, term=term, params=params).json()
         if payload:
@@ -208,9 +204,7 @@ def fetch_inquiry_term(
             [
                 {
                     "num": num,
-                    "body": fetch_inquiry_text(
-                        client, f"{kind}/{num}/body", term=term
-                    ),
+                    "body": fetch_inquiry_text(client, f"{kind}/{num}/body", term=term),
                 }
                 for num in listing.explode("links", empty_as_null=True)
                 .unnest("links")
@@ -249,9 +243,5 @@ def find_modified_inquiry_dates(
     )
     if df.is_empty():
         return []
-    dates = (
-        df.filter(pl.col("sent_date").is_not_null())["sent_date"]
-        .unique()
-        .to_list()
-    )
+    dates = df.filter(pl.col("sent_date").is_not_null())["sent_date"].unique().to_list()
     return sorted(dates)

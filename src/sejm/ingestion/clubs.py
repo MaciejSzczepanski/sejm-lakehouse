@@ -71,9 +71,7 @@ schema_list_clubs = pl.Schema(
 )
 
 
-def fetch_clubs(
-    client: SejmApiClient, term: int = CURRENT_TERM
-) -> pl.DataFrame:
+def fetch_clubs(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFrame:
     """Fetch the list of clubs and the members of each club's executive committee"""
     response = client.fetch_data("clubs", term=term)
     response.raise_for_status()

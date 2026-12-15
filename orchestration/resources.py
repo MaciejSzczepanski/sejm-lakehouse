@@ -53,9 +53,7 @@ def _jsonify_nested_columns(
     """Every pl.List/pl.Struct column -> JSON text, so it lands in a JSON column; except the
     `native` ones, whose table column is a list or struct type and takes them as they are."""
     exprs = [
-        pl.col(name)
-        .map_elements(_dump_nested_value, return_dtype=pl.Utf8)
-        .alias(name)
+        pl.col(name).map_elements(_dump_nested_value, return_dtype=pl.Utf8).alias(name)
         for name, dtype in df.schema.items()
         if isinstance(dtype, (pl.List, pl.Struct)) and name not in native
     ]
@@ -176,9 +174,7 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
             except BaseException:
                 con.execute("ROLLBACK")
                 raise
-        context.add_output_metadata(
-            {"row_count": dg.MetadataValue.int(df.height)}
-        )
+        context.add_output_metadata({"row_count": dg.MetadataValue.int(df.height)})
 
     def load_input(self, context: dg.InputContext) -> pl.DataFrame:
         upstream = context.upstream_output
@@ -225,9 +221,7 @@ class SejmApiResource(dg.ConfigurableResource):
     _client: SejmApiClient = PrivateAttr()
 
     def setup_for_execution(self, context) -> None:
-        self._client = SejmApiClient(
-            base_url=self.base_url, timeout=self.timeout
-        )
+        self._client = SejmApiClient(base_url=self.base_url, timeout=self.timeout)
 
     def teardown_after_execution(self, context) -> None:
         self._client.close()
