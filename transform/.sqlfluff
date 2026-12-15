@@ -4,6 +4,9 @@ dialect = duckdb
 # editor too. The dbt templater would need a live lake connection even just to compile.
 templater = jinja
 max_line_length = 100
+# RF04 (keywords as identifiers) rejects the date, year, month and day columns of dim__dates.
+# ST07 (no USING) would turn joins on shared keys into ON, which duplicates the keys in `*`.
+exclude_rules = RF04, ST07
 
 [sqlfluff:templater:jinja]
 # Dummy ref()/source()/config()/var()/is_incremental()/this.

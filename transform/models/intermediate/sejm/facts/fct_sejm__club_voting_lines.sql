@@ -120,22 +120,22 @@ line_club_ids AS (
 
 SELECT
     {{ dbt_utils.generate_surrogate_key(["voting_key", "club"]) }} AS voting_club_key,
-    *,
+    *,  -- noqa: RF02
     -- is_majority, not voting_fraction > 0.5: the fraction is rounded, so a majority of 50.4%
     -- would be lost
-    CASE WHEN is_majority THEN vote ELSE 'no_line' END AS voting_line_majority,
+    CASE WHEN mtm.is_majority THEN mtm.vote ELSE 'no_line' END AS voting_line_majority,
     CASE
-        WHEN is_majority_wo_absent THEN vote_wo_absent ELSE 'no_line'
+        WHEN mtm_wo.is_majority_wo_absent THEN mtm_wo.vote_wo_absent ELSE 'no_line'
     END AS voting_line_majority_wo_absent,
 
-    CASE WHEN NOT is_tie THEN vote ELSE 'no_line' END AS voting_line_most_votes,
+    CASE WHEN NOT mtm.is_tie THEN mtm.vote ELSE 'no_line' END AS voting_line_most_votes,
 
     CASE
-        WHEN NOT is_tie_wo_absent THEN vote_wo_absent ELSE 'no_line'
+        WHEN NOT mtm_wo.is_tie_wo_absent THEN mtm_wo.vote_wo_absent ELSE 'no_line'
     END AS voting_line_most_votes_wo_absent,
 
     {{ dbt_utils.generate_surrogate_key(["term", "club_id"]) }} AS club_key
 
-FROM majority_tie_max
-INNER JOIN majority_tie_max_wo_absent USING (voting_key, club)
+FROM majority_tie_max AS mtm
+INNER JOIN majority_tie_max_wo_absent AS mtm_wo USING (voting_key, club)
 LEFT JOIN line_club_ids USING (voting_key, club)
