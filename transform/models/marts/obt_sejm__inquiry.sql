@@ -89,6 +89,9 @@ SELECT  -- noqa: ST06
     i.last_answer_date,
     i.days_to_first_answer,
     i.answer_delayed_days,
+    i.is_repeated,
+    i.repeat_receipt_date,
+    i.is_repeat_answered,
 
     -- for aggregation
     a.is_inquiry_row,

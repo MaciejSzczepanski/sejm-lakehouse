@@ -27,6 +27,7 @@ select
     "to" as recipients,
     recipient_details,
     replies,
+    repeated_interpellation,
     links,
     text_raw as body_html,
     _loaded_at as loaded_at

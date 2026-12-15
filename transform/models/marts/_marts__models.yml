@@ -978,7 +978,9 @@ models:
       - name: receipt_day_name
         description: English name of the day of the week of receipt_date, e.g. Monday.
       - name: sent_date
-        description: Day the inquiry was sent to its recipients; NULL until it is sent.
+        description: >
+          Day the inquiry was first sent to a recipient (the earliest in recipient_details, the
+          API's sentDate without one); NULL until it is sent.
       - name: modified_at
         description: Last change of the inquiry in the API (lastModified), e.g. a new reply.
       - name: recipients
@@ -1090,9 +1092,21 @@ models:
       - name: last_answer_date
         description: Day the latest answer was received; NULL while unanswered.
       - name: days_to_first_answer
-        description: Days from sending the inquiry to the recipient to the first answer.
+        description: >
+          Days from sent_date to the first answer. Negative for a handful of inquiries answered
+          before the day the API says they were sent.
       - name: answer_delayed_days
         description: Days the answer is overdue, as the API gives it.
+      - name: is_repeated
+        description: >
+          The author asked again, not satisfied with the answer (ponowna interpelacja); NULL for
+          written questions, which can't be repeated. The other columns are about the first asking.
+      - name: repeat_receipt_date
+        description: Day the Sejm received the repeated interpellation; NULL when not repeated.
+      - name: is_repeat_answered
+        description: >
+          At least one answer to the repeated interpellation has come (prolongations not counted);
+          NULL when not repeated.
       - name: is_inquiry_row
         description: One row per inquiry (its first author); filter on it for inquiry-level totals.
         data_tests: [not_null]

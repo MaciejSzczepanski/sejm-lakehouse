@@ -511,7 +511,10 @@ models:
       - name: receipt_date
         description: Day the Sejm received the inquiry.
       - name: sent_date
-        description: Day the inquiry was sent to its recipients; NULL until it is sent.
+        description: >
+          Day the interpellation was sent to its recipients, NULL until it is sent. Once it is
+          repeated, the API gives the day the repeat was sent: recipient_details keeps the first
+          one (fct_sejm__inquiries takes it from there).
       - name: modified_at
         description: Last change of the inquiry in the API (lastModified), e.g. a new reply.
       - name: answer_delayed_days
@@ -530,6 +533,11 @@ models:
         description: >
           JSON array of the replies (from, receiptDate, prolongation, links, attachments); a
           prolongation asks for more time and is not an answer.
+      - name: repeated_interpellation
+        description: >
+          JSON array of the repeats, when the author asked again after the answer: [{receiptDate,
+          sentDate, lastModified, links, replies}], replies as in the column above; NULL when not
+          repeated. Written questions have no such field.
       - name: links
         description: JSON array of links {rel, href} to the inquiry's page and its text.
       - name: body_html

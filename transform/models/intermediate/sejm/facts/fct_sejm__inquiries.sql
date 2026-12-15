@@ -1,6 +1,10 @@
 -- Interpellations and written questions, one row per inquiry (inquiry_key): both kinds of the
 -- deputies' questions to the government in one table, with the parsed text and the replies
 -- summed up. Who asked is in fct_sejm__inquiry_authors, one row per co-author.
+--
+-- An author not satisfied with the answer to an interpellation may ask again. The repeat keeps
+-- the number, so it is not an inquiry of its own here: the is_repeated / repeat_* columns tell
+-- about it, and every other column (replies, answer dates) is about the first asking.
 WITH inquiries AS (
     SELECT
         inquiry_key,
@@ -16,7 +20,8 @@ WITH inquiries AS (
         recipients,
         recipient_details,
         replies,
-        links
+        links,
+        repeated_interpellation
     FROM {{ ref('stg_sejm__interpellations') }}
 
     UNION ALL
@@ -35,8 +40,29 @@ WITH inquiries AS (
         recipients,
         recipient_details,
         replies,
-        links
+        links,
+        NULL::JSON AS repeated_interpellation
     FROM {{ ref('stg_sejm__written_questions') }}
+),
+
+-- What the API has only inside the JSON columns
+details AS (
+    SELECT
+        inquiry_key,
+        -- The day the inquiry was first sent to a recipient. The API's sentDate is not it once
+        -- an interpellation is repeated (it becomes the day the repeat was sent, after the
+        -- answer) or sent to one more recipient later; the recipients' own dates stay.
+        coalesce(
+            list_min(json_extract_string(recipient_details, '$[*].sent'))::DATE, sent_date
+        ) AS sent_date,
+        -- the first repeat; NULL without one
+        list_min(json_extract_string(repeated_interpellation, '$[*].receiptDate'))::DATE
+            AS repeat_receipt_date,
+        -- a reply that is not a prolongation, to any of the repeats
+        list_contains(
+            json_extract_string(repeated_interpellation, '$[*].replies[*].prolongation'), 'false'
+        ) AS is_repeat_answered
+    FROM inquiries
 ),
 
 -- replies: answers, and prolongations (the recipient asks for more time, no answer yet)
@@ -82,7 +108,7 @@ SELECT  -- noqa: ST06
     -- the inquiry
     i.title,
     i.receipt_date,
-    i.sent_date,
+    d.sent_date,
     i.modified_at,
     i.recipients,
     i.recipient_details,
@@ -100,8 +126,14 @@ SELECT  -- noqa: ST06
     coalesce(r.answers_count, 0) > 0 AS is_answered,
     r.first_answer_date,
     r.last_answer_date,
-    r.first_answer_date - i.sent_date AS days_to_first_answer,
-    i.answer_delayed_days
+    r.first_answer_date - d.sent_date AS days_to_first_answer,
+    i.answer_delayed_days,
+
+    -- asked again after the answer; NULL for written questions, which can't be repeated
+    CASE WHEN i.kind = 'interpellation' THEN d.repeat_receipt_date IS NOT NULL END AS is_repeated,
+    d.repeat_receipt_date,
+    d.is_repeat_answered
 FROM inquiries AS i
+INNER JOIN details AS d ON i.inquiry_key = d.inquiry_key
 LEFT JOIN texts AS t ON i.inquiry_key = t.inquiry_key
 LEFT JOIN replies AS r ON i.inquiry_key = r.inquiry_key
