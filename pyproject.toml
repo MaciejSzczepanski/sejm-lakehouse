@@ -3,7 +3,7 @@ name = "sejm-lakehouse"
 version = "0.1.0"
 description = "Add your description here"
 authors = [
-    { name = "Maciej Szczepański", email = "maciej@mszczepanski.pl" }
+    { name = "Maciej Szczepański" }
 ]
 requires-python = ">=3.14"
 dependencies = [
@@ -46,6 +46,7 @@ dev = [
     "jupyter>=1.1.1",
     "pandas>=3.0.6",
     "sqlfluff>=4.5.0",
+    "pytest>=9.2.0",
 ]
 orchestration = [
     "dagster>=1.13.23",
@@ -58,3 +59,9 @@ orchestration = [
 
 [tool.uv]
 package = false
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+pythonpath = [".", "src"]
+addopts = ["--import-mode=importlib"]

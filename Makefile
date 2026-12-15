@@ -39,7 +39,7 @@ endef
 .PHONY: help env-check data-perms up down build logs ps \
         db-bootstrap db-upgrade db-revision db-current db-history \
         lake-sql \
-        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app
+        db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app test
 
 ##@ General
 
@@ -54,7 +54,7 @@ help: ## Show this help: targets, variables and examples
 		"DB" "database: $(subst $(space),|,$(DATABASES)); db-dump and db-reset also take all (default)" \
 		"MSG" "message for db-revision" \
 		"FILE" "dump file for db-restore" \
-		"ARGS" "arguments for dbt, e.g. ARGS=\"build -s stg_sejm__prints\"" \
+		"ARGS" "arguments for dbt or test, e.g. ARGS=\"build -s stg_sejm__prints\"" \
 		"DBT_DOCS_PORT" "port for dbt-serve (current: $(DBT_DOCS_PORT))" \
 		"APP_PORT" "port for app on the host (current: $(APP_PORT)); the compose service: APP_HOST_PORT, default 8502" \
 		"APP_ADDRESS" "address app listens on (current: $(APP_ADDRESS); 0.0.0.0 for the network)" \
@@ -156,6 +156,11 @@ dbt-reload: env-check ## Re-parse transform/ in the code server so Dagster sees 
 app: env-check ## Streamlit app on the host, APP_PORT (the stack serves it too: service app, APP_HOST_PORT)
 	PYTHONPATH=src uv run --env-file $(ENV_FILE) --group app streamlit run app/streamlit_app.py \
 		--server.port $(APP_PORT) --server.address $(APP_ADDRESS) --server.headless true --browser.gatherUsageStats false
+
+##@ Tests
+
+test: ## pytest on the host: ARGS="-k retry" (default: all; no network, no database)
+	uv run pytest $(ARGS)
 
 ##@ Dumps
 

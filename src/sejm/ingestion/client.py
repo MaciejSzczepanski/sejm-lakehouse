@@ -3,6 +3,8 @@ import logging
 import os
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from time import sleep
 from typing import Self
 
@@ -25,6 +27,17 @@ logger = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "https://api.sejm.gov.pl/sejm"
 
 PROXY_URL_ENV_VAR = "PROXY_URL"
+APP_NAME_ENV_VAR = "SEJM_API_APP_NAME"
+APP_URL_ENV_VAR = "SEJM_API_APP_URL"
+CONTACT_EMAIL_ENV_VAR = "SEJM_API_CONTACT_EMAIL"
+
+# Wait after a 429 that doesn't say how long to wait: the API's limit is per minute.
+DEFAULT_RATE_LIMIT_WAIT = 60.0
+# Cap on `Retry-After` waits so a bogus header or clock skew can't stall a run for hours.
+MAX_RETRY_AFTER = 300.0
+
+# Pace of the synchronous requests, shared by every client in the process.
+_sync_rate_limit = limits(calls=1, period=1)
 
 
 def proxy_url_from_env() -> str | None:
@@ -43,6 +56,27 @@ def proxy_url_from_env() -> str | None:
 def curl_proxies_from_env() -> ProxySpec | None:
     url = proxy_url_from_env()
     return ProxySpec(all=url) if url else None
+
+
+def user_agent_from_env() -> str | None:
+    """`User-Agent` naming this application and a contact address, as the API requires:
+    `Name/Version (URL; email)`. The name variable may carry the version.
+
+    None, which keeps httpx's default, unless all three variables are set.
+    """
+    values = {
+        var: os.environ.get(var, "").strip()
+        for var in (APP_NAME_ENV_VAR, APP_URL_ENV_VAR, CONTACT_EMAIL_ENV_VAR)
+    }
+    missing = [var for var, value in values.items() if not value]
+    if missing:
+        if len(missing) < len(values):
+            logger.warning(
+                "Sending the default User-Agent: %s not set", ", ".join(missing)
+            )
+        return None
+    name, url, email = values.values()
+    return f"{name} ({url}; {email})"
 
 
 class SejmApiRejected(Exception):
@@ -71,11 +105,43 @@ def is_api_retryable(exc: BaseException) -> bool:
     return isinstance(exc, httpx.HTTPError)
 
 
+def parse_retry_after(value: str | None) -> float | None:
+    """Seconds to wait according to a `Retry-After` header, which is either a number of
+    seconds or an HTTP date. None when the header is missing or unreadable."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isdecimal():
+        return float(value)
+    try:
+        # HTTP dates have the format of email dates, so the stdlib parser is in email.utils.
+        retry_at = parsedate_to_datetime(value)
+    except ValueError:
+        return None
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=UTC)
+    return max((retry_at - datetime.now(UTC)).total_seconds(), 0.0)
+
+
+def requested_wait(response: httpx.Response) -> float | None:
+    """Seconds to hold off after a 429 or 5xx response: its `Retry-After` (capped at
+    `MAX_RETRY_AFTER`), or the default for a 429 without a readable one. None when the
+    response asks for no wait."""
+    status = response.status_code
+    if status != 429 and status < 500:
+        return None
+    wait = parse_retry_after(response.headers.get("Retry-After"))
+    if wait is None:
+        return DEFAULT_RATE_LIMIT_WAIT if status == 429 else None
+    return min(wait, MAX_RETRY_AFTER)
+
+
 def api_wait_strategy(retry_state: RetryCallState) -> float:
     """
     Strategy for determining the wait time between retries for API requests.
 
-    - Respects 'Retry-After' header on 429 (Too Many Requests) errors.
+    - Respects 'Retry-After' header on 429 (Too Many Requests) and 5xx errors (capped at
+      MAX_RETRY_AFTER); a 429 without it waits 60s.
     - Uses exponential backoff (3^attempt) for proxy or connection errors, capped at 60s.
     - Defaults to a 10-second wait for other retryable exceptions.
     """
@@ -84,12 +150,10 @@ def api_wait_strategy(retry_state: RetryCallState) -> float:
     exc = retry_state.outcome.exception()
     attempt = retry_state.attempt_number
 
-    if (
-        isinstance(exc, httpx.HTTPStatusError)
-        and exc.response.status_code == 429
-    ):
-        retry_after = exc.response.headers.get("Retry-After")
-        return float(retry_after) if retry_after else 60.0
+    if isinstance(exc, httpx.HTTPStatusError):
+        wait = requested_wait(exc.response)
+        if wait is not None:
+            return wait
 
     if isinstance(exc, (httpx.ProxyError, httpx.RequestError)):
         return min(3**attempt, 60)
@@ -108,13 +172,19 @@ class SejmApiClient:
         base_url: str = DEFAULT_BASE_URL,
         proxy: str | None = None,
         timeout: float = 60.0,
+        user_agent: str | None = None,
     ):
         if proxy is None:
             proxy = proxy_url_from_env()
+        if user_agent is None:
+            user_agent = user_agent_from_env()
         self.base_url = base_url.rstrip("/")
         self._proxy = proxy
         self._timeout = timeout
-        self._client = httpx.Client(timeout=timeout, proxy=proxy)
+        self._headers = {"User-Agent": user_agent} if user_agent else {}
+        self._client = httpx.Client(
+            timeout=timeout, proxy=proxy, headers=self._headers
+        )
 
     @staticmethod
     def _build_url(base_url: str, endpoint: str, term: int | str | None) -> str:
@@ -144,7 +214,7 @@ class SejmApiClient:
         reraise=True,
     )
     @sleep_and_retry
-    @limits(calls=1, period=1)
+    @_sync_rate_limit
     def _get(self, url: str, **kwargs) -> httpx.Response:
         response = self._client.get(url, **kwargs)
         return self._validate_response(response, url)
@@ -179,11 +249,16 @@ class SejmApiClient:
         client: httpx.AsyncClient,
         url: str,
         wait_turn: Callable[[], Awaitable[None]] | None = None,
+        hold_off: Callable[[float], None] | None = None,
         **kwargs,
     ) -> httpx.Response:
         if wait_turn is not None:
             await wait_turn()
         response = await client.get(url, **kwargs)
+        if hold_off is not None:
+            wait = requested_wait(response)
+            if wait is not None:
+                hold_off(wait)
         return self._validate_response(response, url)
 
     async def aget(
@@ -192,7 +267,7 @@ class SejmApiClient:
         batch_size: int = 5,
         *,
         ignore_not_found: bool = False,
-        min_interval: float = 0.2,
+        min_interval: float = 1.0,
         on_progress: Callable[[int, int], None] | None = None,
         **kwargs,
     ) -> list[httpx.Response | None]:
@@ -200,8 +275,9 @@ class SejmApiClient:
 
         Preserves the order of `urls` in the returned list. When `ignore_not_found=True`,
         404 responses yield `None` in their slot instead of raising `SejmApiNotFound`.
-        `min_interval` spaces out request starts (seconds) to avoid burst traffic when the
-        API responds quickly.
+        `min_interval` spaces out request starts (seconds); the default keeps to the API's
+        limit of 60 requests a minute. The limit is per client, so a 429 (or a 5xx with
+        `Retry-After`) holds off the whole batch, not just the request that got it.
         """
         if batch_size < 1:
             raise ValueError(f"batch_size must be >= 1, got {batch_size}")
@@ -216,20 +292,25 @@ class SejmApiClient:
 
         async def wait_turn() -> None:
             nonlocal next_allowed
-            if min_interval <= 0:
-                return
             async with pace_lock:
-                wait = next_allowed - time.monotonic()
-                if wait > 0:
+                # Checked again after the sleep: hold_off may have moved it meanwhile.
+                while (wait := next_allowed - time.monotonic()) > 0:
                     await asyncio.sleep(wait)
                 next_allowed = time.monotonic() + min_interval
+
+        def hold_off(wait: float) -> None:
+            nonlocal next_allowed
+            next_allowed = max(next_allowed, time.monotonic() + wait)
 
         limits = httpx.Limits(
             max_connections=max(batch_size, 20),
             max_keepalive_connections=batch_size,
         )
         async with httpx.AsyncClient(
-            timeout=self._timeout, proxy=self._proxy, limits=limits
+            timeout=self._timeout,
+            proxy=self._proxy,
+            headers=self._headers,
+            limits=limits,
         ) as client:
 
             async def fetch(url: str) -> httpx.Response | None:
@@ -237,7 +318,11 @@ class SejmApiClient:
                 async with sem:
                     try:
                         resp: httpx.Response | None = await self._aget_one(
-                            client, url, wait_turn=wait_turn, **kwargs
+                            client,
+                            url,
+                            wait_turn=wait_turn,
+                            hold_off=hold_off,
+                            **kwargs,
                         )
                     except SejmApiNotFound:
                         if not ignore_not_found:
@@ -257,7 +342,7 @@ class SejmApiClient:
         batch_size: int = 5,
         *,
         ignore_not_found: bool = False,
-        min_interval: float = 0.2,
+        min_interval: float = 1.0,
         on_progress: Callable[[int, int], None] | None = None,
         **kwargs,
     ) -> list[httpx.Response | None]:
