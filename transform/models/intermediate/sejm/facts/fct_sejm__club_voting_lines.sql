@@ -121,13 +121,11 @@ line_club_ids AS (
 SELECT
     {{ dbt_utils.generate_surrogate_key(["voting_key", "club"]) }} AS voting_club_key,
     *,
+    -- is_majority, not voting_fraction > 0.5: the fraction is rounded, so a majority of 50.4%
+    -- would be lost
+    CASE WHEN is_majority THEN vote ELSE 'no_line' END AS voting_line_majority,
     CASE
-        WHEN NOT is_tie AND voting_fraction > 0.5 THEN vote ELSE 'no_line'
-    END AS voting_line_majority,
-    CASE
-        WHEN NOT is_tie_wo_absent AND voting_fraction_wo_absent > 0.5
-            THEN vote_wo_absent
-        ELSE 'no_line'
+        WHEN is_majority_wo_absent THEN vote_wo_absent ELSE 'no_line'
     END AS voting_line_majority_wo_absent,
 
     CASE WHEN NOT is_tie THEN vote ELSE 'no_line' END AS voting_line_most_votes,
