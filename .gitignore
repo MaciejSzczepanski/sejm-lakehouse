@@ -38,3 +38,4 @@ drafts/
 *.log
 .ruff_cache/
 TODO.md
+.tmp
