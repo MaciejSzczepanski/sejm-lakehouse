@@ -28,14 +28,14 @@ from orchestration.resources import (
 
 
 def _check_sejm_api_pool(assets: list) -> None:
-    """Every asset that uses the sejm_api resource must be in SEJM_API_POOL - otherwise its
-    runs bypass the limit on concurrent API runs (see dagster_home/dagster.yaml)."""
+    """Every asset that uses the sejm_api resource must be in SEJM_API_POOL - otherwise it
+    bypasses the limit on concurrent API calls (see dagster_home/dagster.yaml)."""
     missing = [
-        a.node_def.name
+        a.op.name
         for a in assets
         if isinstance(a, dg.AssetsDefinition)
         and "sejm_api" in a.required_resource_keys
-        and a.node_def.pool != SEJM_API_POOL
+        and a.op.pool != SEJM_API_POOL
     ]
     if missing:
         raise dg.DagsterInvariantViolationError(

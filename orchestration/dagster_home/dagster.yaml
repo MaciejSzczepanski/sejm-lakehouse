@@ -27,13 +27,14 @@ run_launcher:
 # Runs go through the default QueuedRunCoordinator (dequeued by dagster-daemon).
 concurrency:
   pools:
-    # A run holds a slot of each pool its steps use for the whole run, so the limit counts
-    # runs - at most 3 runs calling the Sejm API (pool sejm_api) at once; the rest wait in
-    # the queue. Within a run the steps are not limited by the pool.
-    granularity: run
+    # A step holds a slot of its pool while it runs, so at most one Sejm API asset runs
+    # at a time - both across runs and within a multi-asset run (the API allows 60 req/min
+    # per client, which a single SejmApiClient already fills). Excess runs stay queued
+    # (op_granularity_run_buffer defaults to 0); non-API steps don't consume a slot.
+    granularity: op
     # Applies to every pool without its own limit; sejm_api is the only pool. A per-pool
     # limit set in the UI or with `dagster instance concurrency set` overrides it.
-    default_limit: 3
+    default_limit: 1
 
 telemetry:
   enabled: false

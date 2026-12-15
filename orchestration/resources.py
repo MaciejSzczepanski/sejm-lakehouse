@@ -213,8 +213,9 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
 
 
 # Concurrency pool of every asset that calls the Sejm API (pool= on the asset). The limit is in
-# dagster_home/dagster.yaml (concurrency > pools); granularity "run" makes it a limit on the
-# runs that touch the API, not on single steps. definitions.py refuses an API asset without it.
+# dagster_home/dagster.yaml (concurrency > pools); granularity "op" with limit 1 ensures at most
+# one API asset runs at a time, both across and within runs. definitions.py refuses an API asset
+# without it.
 SEJM_API_POOL = "sejm_api"
 
 
