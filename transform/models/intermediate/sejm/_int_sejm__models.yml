@@ -765,7 +765,12 @@ models:
         data_tests:
           - accepted_values:
               arguments:
-                values: [Uchwalono, Odrzucono, Wycofano, nie uchwalona ponownie po wecie Prezydenta]
+                values:
+                  - Uchwalono
+                  - Odrzucono
+                  - odrzucono na wniosek Senatu
+                  - Wycofano
+                  - nie uchwalona ponownie po wecie Prezydenta
       - name: last_activity_date
         description: Latest stage date of the process, milestone or not.
 

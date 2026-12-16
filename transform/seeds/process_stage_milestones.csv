@@ -24,6 +24,7 @@ stage_level,parent_stage_name,stage_type,stage_name,milestone
 1,,PresidentMotionConsideration,Rozpatrywanie na forum Sejmu wniosku Prezydenta,veto_consideration
 1,,End,Uchwalono,end
 1,,End,Odrzucono,end
+1,,End,odrzucono na wniosek Senatu,end
 1,,End,Wycofano,end
 1,,End,nie uchwalona ponownie po wecie Prezydenta,end
 1,,,Rozpatrywanie na forum Sejmu,
@@ -43,6 +44,7 @@ stage_level,parent_stage_name,stage_type,stage_name,milestone
 2,III czytanie na posiedzeniu Sejmu,Voting,Głosowanie,third_reading_voting
 2,Stanowisko Senatu,Referral,Skierowanie,
 2,Praca w komisjach nad stanowiskiem Senatu,CommitteeReport,Sprawozdanie komisji,
+2,Rozpatrywanie na forum Sejmu stanowiska Senatu,Voting,Głosowanie,
 2,Wniosek Prezydenta (weto),Referral,Skierowanie,
 2,Praca w komisjach nad wnioskiem Prezydenta,CommitteeReport,Sprawozdanie komisji,
 2,Rozpatrywanie na forum Sejmu wniosku Prezydenta,Voting,Głosowanie,veto_consideration_voting

@@ -96,7 +96,8 @@ SELECT
     arg_min(voted_at, stage_order) FILTER (WHERE milestone = 'veto_consideration_voting')
         AS veto_consideration_voted_at,
 
-    -- Uchwalono, Odrzucono, Wycofano, nie uchwalona ponownie po wecie Prezydenta
+    -- Uchwalono, Odrzucono, odrzucono na wniosek Senatu, Wycofano,
+    -- nie uchwalona ponownie po wecie Prezydenta
     arg_min(stage_name, stage_order) FILTER (WHERE milestone = 'end') AS end_outcome,
 
     -- any stage, milestone or not: the latest dated step of the process

@@ -281,7 +281,8 @@ with_stage AS (
         CASE
             WHEN bill_status = 'WITHDRAWN' OR end_outcome = 'Wycofano' THEN 'withdrawn'
             WHEN bill_status = 'NOT_PROCEEDED' THEN 'not_proceeded'
-            WHEN end_outcome = 'Odrzucono' THEN 'rejected'
+            -- the latter: the Sejm accepted the Senate's resolution rejecting the act
+            WHEN end_outcome IN ('Odrzucono', 'odrzucono na wniosek Senatu') THEN 'rejected'
             WHEN end_outcome = 'nie uchwalona ponownie po wecie Prezydenta' THEN 'veto_upheld'
             WHEN president_signature_date IS NOT NULL OR eli IS NOT NULL THEN 'signed'
             WHEN president_to_tribunal_date IS NOT NULL THEN 'at_tribunal'

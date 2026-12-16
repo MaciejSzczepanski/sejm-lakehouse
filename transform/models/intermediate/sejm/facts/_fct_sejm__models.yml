@@ -845,7 +845,8 @@ models:
           deputies_unknown (no cover letter parsed or no signatory resolved).
       - name: bill_status
         description: >
-          Status of the submission in the bills register (ACTIVE, WITHDRAWN, NOT_PROCEEDED).
+          Status of the submission in the bills register (ACTIVE, WITHDRAWN, NOT_PROCEEDED,
+          OBSOLETE). OBSOLETE says nothing of the outcome, which comes from the process.
       - name: urgency_status
         description: >
           NORMAL, URGENT or URGENT_WITHDRAWN (the urgency clause was withdrawn); NULL without a

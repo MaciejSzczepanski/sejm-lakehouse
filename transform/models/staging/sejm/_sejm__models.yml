@@ -1121,12 +1121,14 @@ models:
               arguments:
                 values: [BILL, DRAFT_RESOLUTION, BILL_AMENDMENT, RESOLUTION_AMENDMENT]
       - name: status
-        description: Status in the bills register; NOT_PROCEEDED - no further proceedings on it.
+        description: >
+          Status in the bills register. NOT_PROCEEDED - no further proceedings on it. OBSOLETE is
+          rare (2 bills of term 9, both rejected in I reading).
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [ACTIVE, WITHDRAWN, NOT_PROCEEDED]
+                values: [ACTIVE, WITHDRAWN, NOT_PROCEEDED, OBSOLETE]
       - name: receipt_date
         description: Day the Sejm received the document.
       - name: withdrawn_date
