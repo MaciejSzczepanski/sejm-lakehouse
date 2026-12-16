@@ -597,7 +597,10 @@ models:
         description: When this version of the inquiry was loaded into the raw table (_loaded_at).
 
   - name: stg_sejm__bilateral_groups
-    description: Members of bilateral parliamentary groups, one row per term, group and member.
+    description: >
+      Members of bilateral parliamentary groups, one row per membership: term, group, member,
+      role and start date. Of a membership the API gives twice, as ended and as still going
+      on, the one without an end is kept.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
