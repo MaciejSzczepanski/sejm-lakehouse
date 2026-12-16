@@ -4,31 +4,15 @@ from dagster_dbt import DbtCliResource
 from orchestration.assets.dbt_assets import sejm_dbt_models, sejm_dbt_project
 from orchestration.assets.sejm import derived as sejm_derived
 from orchestration.assets.sejm import raw as sejm_raw
-from orchestration.assets.sejm.raw.api_documentation import (
-    api_documentation_job,
-    daily_api_documentation_schedule,
-)
-from orchestration.assets.sejm.raw.inquiry import (
-    daily_interpellations_check_sensor,
-    daily_written_questions_check_sensor,
-    interpellations_job,
-    written_questions_job,
-)
-from orchestration.assets.sejm.raw.snapshots import (
-    daily_snapshots_schedule,
-    snapshots_job,
-)
-from orchestration.assets.sejm.raw.term_end import term_end_job
-from orchestration.assets.sejm.raw.votings import (
-    daily_voting_check_schedule,
-    voting_job,
-)
+from orchestration.jobs import assets_of, jobs
 from orchestration.resources import (
     SEJM_API_POOL,
     DuckLakeResource,
     PolarsDuckLakeIOManager,
     SejmApiResource,
 )
+from orchestration.schedules import schedules
+from orchestration.sensors import sensors
 
 
 def _check_sejm_api_pool(assets: list) -> None:
@@ -47,6 +31,16 @@ def _check_sejm_api_pool(assets: list) -> None:
         )
 
 
+def _check_every_asset_has_a_job(assets: list) -> None:
+    """An asset in a group no job selects would only ever be materialized by hand."""
+    missing = (dg.AssetSelection.all() - assets_of(jobs)).resolve(assets)
+    if missing:
+        names = ", ".join(sorted(key.to_user_string() for key in missing))
+        raise dg.DagsterInvariantViolationError(
+            f"assets in no job: {names} - set their group_name to a group of jobs.py"
+        )
+
+
 lake = DuckLakeResource()
 
 assets = [
@@ -55,26 +49,13 @@ assets = [
     sejm_dbt_models,
 ]
 _check_sejm_api_pool(assets)
+_check_every_asset_has_a_job(assets)
 
 defs = dg.Definitions(
     assets=assets,
-    jobs=[
-        interpellations_job,
-        written_questions_job,
-        voting_job,
-        snapshots_job,
-        term_end_job,
-        api_documentation_job,
-    ],
-    sensors=[
-        daily_interpellations_check_sensor,
-        daily_written_questions_check_sensor,
-    ],
-    schedules=[
-        daily_voting_check_schedule,
-        daily_snapshots_schedule,
-        daily_api_documentation_schedule,
-    ],
+    jobs=jobs,
+    sensors=sensors,
+    schedules=schedules,
     resources={
         "lake": lake,
         "lake_io_manager": PolarsDuckLakeIOManager(lake=lake),

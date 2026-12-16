@@ -23,7 +23,7 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
     kinds={"python", "polars"},
     name="prints",
     io_manager_key="lake_io_manager",
-    group_name="sejm",
+    group_name="legislation",
     key_prefix="raw",
     partitions_def=term_partition,
     metadata={"write_mode": "append"},
@@ -41,7 +41,7 @@ def prints(
     kinds={"python", "polars"},
     name="process_details",
     io_manager_key="lake_io_manager",
-    group_name="sejm",
+    group_name="legislation",
     key_prefix="raw",
     partitions_def=term_partition,
     # Incremental: only processes changed since the term's last load are fetched, so the
@@ -159,7 +159,7 @@ ORDER BY f.print_number
     kinds={"python", "polars"},
     name="print_files",
     io_manager_key="lake_io_manager",
-    group_name="sejm",
+    group_name="legislation",
     key_prefix="raw",
     partitions_def=term_partition,
     # A log of download attempts: a row per attempt, never changed (see the docstring).

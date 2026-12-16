@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -222,26 +222,3 @@ def fetch_inquiry_term(
         .alias(f"{table[:-1]}_key")
     )
     return listing
-
-
-def find_modified_inquiry_dates(
-    client: SejmApiClient,
-    kind: InquiryKind,
-    term: int | str,
-    modified_since: datetime,
-) -> list[date]:
-    """sentDates of items modified since `modified_since` (ISO datetime) - drives the daily
-    freshness check. Covers both brand-new items (lastModified ~ creation time) and late
-    replies added to previously-ingested days, in one query. A change of nothing but a
-    repeated interpellation can be missing here (see fetch_modified_inquiries): it is loaded
-    with the next change of any other."""
-    df = fetch_inquiries_list(
-        client,
-        kind,
-        int(term),
-        modified_since=modified_since,
-    )
-    if df.is_empty():
-        return []
-    dates = df.filter(pl.col("sent_date").is_not_null())["sent_date"].unique().to_list()
-    return sorted(dates)

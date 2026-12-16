@@ -22,7 +22,7 @@ KEY = dg.AssetKey(["raw", "api_documentation"])
 @dg.asset(
     key=KEY,
     kinds={"python"},
-    group_name="sejm",
+    group_name="api_documentation",
     pool=SEJM_API_POOL,
     check_specs=[dg.AssetCheckSpec("unchanged", asset=KEY)],
 )
@@ -44,16 +44,3 @@ def api_documentation(sejm_api: SejmApiResource) -> dg.MaterializeResult:
             )
         ],
     )
-
-
-api_documentation_job = dg.define_asset_job(
-    name="api_documentation_check",
-    selection=dg.AssetSelection.assets(api_documentation),
-)
-
-daily_api_documentation_schedule = dg.ScheduleDefinition(
-    name="daily_api_documentation_schedule",
-    job=api_documentation_job,
-    cron_schedule="37 5 * * *",
-    execution_timezone="Europe/Warsaw",
-)

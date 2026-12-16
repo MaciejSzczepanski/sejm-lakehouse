@@ -17,7 +17,7 @@ from sejm.ingestion.bills import fetch_bills
     kinds={"python", "polars"},
     name="bills",
     io_manager_key="lake_io_manager",
-    group_name="sejm",
+    group_name="legislation",
     key_prefix="raw",
     partitions_def=term_partition,
     pool=SEJM_API_POOL,

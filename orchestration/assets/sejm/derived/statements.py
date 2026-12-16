@@ -33,7 +33,7 @@ from sejm.derived.statement_transcripts import build_tables
         ),
     },
     ins={"statements": dg.AssetIn(key=dg.AssetKey(["raw", "statements"]))},
-    group_name="sejm",
+    group_name="statements",
     partitions_def=sitting_day_partition,
 )
 def parse_statements(

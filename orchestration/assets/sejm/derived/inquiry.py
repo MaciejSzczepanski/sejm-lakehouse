@@ -78,7 +78,7 @@ LEFT JOIN derived.inquiry_texts AS t
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="derived",
-    group_name="sejm",
+    group_name="inquiries",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
     deps=_RAW_DEPS,
@@ -112,7 +112,7 @@ def inquiry_texts(
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="derived",
-    group_name="sejm",
+    group_name="inquiries",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
     deps=[*_RAW_DEPS, inquiry_texts],

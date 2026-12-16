@@ -26,7 +26,7 @@ from sejm.ingestion.core import fetch_deputies
 _COMMON = {
     "kinds": {"python", "polars"},
     "key_prefix": "raw",
-    "group_name": "sejm",
+    "group_name": "term_end",
     "partitions_def": closed_term_partition,
     "io_manager_key": "lake_io_manager",
     "pool": SEJM_API_POOL,
@@ -63,12 +63,3 @@ def clubs_members_term_end(
     clubs: pl.DataFrame,
 ):
     return fetch_members_of_clubs(sejm_api, clubs, int(context.partition_key))
-
-
-term_end_job = dg.define_asset_job(
-    name="term_end_snapshots",
-    selection=dg.AssetSelection.assets(
-        deputies_term_end, clubs_term_end, clubs_members_term_end
-    ),
-    partitions_def=closed_term_partition,
-)

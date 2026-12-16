@@ -56,7 +56,7 @@ def counts_metadata(df: pl.DataFrame, column: str) -> dict[str, int]:
             "each distinct record (joint sittings counted once).",
         ),
     },
-    group_name="sejm",
+    group_name="committees",
     partitions_def=term_partition,
     # The records are queried below; loading the raw partition through the IO manager would
     # also pull the fetch-state rows without HTML.

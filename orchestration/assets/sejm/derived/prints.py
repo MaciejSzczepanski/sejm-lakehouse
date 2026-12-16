@@ -18,7 +18,7 @@ class PrintCoverConfig(dg.Config):
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="derived",
-    group_name="sejm",
+    group_name="legislation",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
     metadata={"write_mode": "append"},

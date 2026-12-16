@@ -14,7 +14,7 @@ from src.sejm.ingestion.groups import (
     name="bilateral_groups",
     partitions_def=term_partition,
     key_prefix="raw",
-    group_name="sejm",
+    group_name="bilateral_groups",
     io_manager_key="lake_io_manager",
     pool=SEJM_API_POOL,
 )

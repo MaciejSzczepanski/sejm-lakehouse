@@ -22,7 +22,7 @@ WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="raw",
-    group_name="sejm",
+    group_name="snapshots",
     partitions_def=daily_ingestion_partition,
     io_manager_key="lake_io_manager",
     # Every snapshot is kept, a second one of the same day too: the history of the deputies'
@@ -49,7 +49,7 @@ def deputies(
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="raw",
-    group_name="sejm",
+    group_name="sittings",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
     pool=SEJM_API_POOL,
@@ -63,7 +63,7 @@ def sittings(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
 @dg.asset(
     kinds={"python", "polars"},
     key_prefix="raw",
-    group_name="sejm",
+    group_name="sittings",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
 )

@@ -32,8 +32,12 @@ concurrency:
     # per client, which a single SejmApiClient already fills). Excess runs stay queued
     # (op_granularity_run_buffer defaults to 0); non-API steps don't consume a slot.
     granularity: op
-    # Applies to every pool without its own limit; sejm_api is the only pool. A per-pool
-    # limit set in the UI or with `dagster instance concurrency set` overrides it.
+    # Applies to every pool without its own limit: sejm_api and dbt (one build at a time, as
+    # two would write the same tables). A per-pool limit set in the UI or with `dagster
+    # instance concurrency set` overrides it.
+    # After changing the value, delete the pools' limits in the UI (Deployment > Concurrency):
+    # Dagster 1.13 fails to update a stored default on Postgres, and with it every run that
+    # uses the pool ("current transaction is aborted"). The next run stores the new one.
     default_limit: 1
 
 telemetry:

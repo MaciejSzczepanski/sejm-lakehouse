@@ -39,7 +39,7 @@ def _require_today(context: dg.AssetExecutionContext) -> None:
     metadata={"write_mode": "append"},
     pool=SEJM_API_POOL,
     partitions_def=daily_ingestion_partition,
-    group_name="sejm",
+    group_name="snapshots",
     key_prefix="raw",
 )
 def clubs(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
@@ -54,7 +54,7 @@ def clubs(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     metadata={"write_mode": "append"},
     pool=SEJM_API_POOL,
     partitions_def=daily_ingestion_partition,
-    group_name="sejm",
+    group_name="snapshots",
     key_prefix="raw",
     # key_prefix is not applied to inputs inferred from parameter names - without an
     # explicit AssetIn the `clubs` parameter would resolve to AssetKey(["clubs"]).

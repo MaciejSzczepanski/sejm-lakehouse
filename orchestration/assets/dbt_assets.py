@@ -77,13 +77,17 @@ class SejmDbtTranslator(DagsterDbtTranslator):
         return super().get_asset_key(dbt_resource_props)
 
     def get_group_name(self, dbt_resource_props: Mapping[str, Any]) -> str:
-        return "sejm"
+        # Every model and seed has one of the schemas of dbt_project.yml; the dbt job in
+        # jobs.py selects them.
+        return dbt_resource_props["schema"]
 
 
 @dbt_assets(
     manifest=sejm_dbt_project.manifest_path,
     project=sejm_dbt_project,
     dagster_dbt_translator=SejmDbtTranslator(),
+    # One build at a time (dagster.yaml > concurrency): two would write the same tables.
+    pool="dbt",
 )
 def sejm_dbt_models(context: dg.AssetExecutionContext, dbt: DbtCliResource):
     yield from dbt.cli(["build"], context=context).stream()
