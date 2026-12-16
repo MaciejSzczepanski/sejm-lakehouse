@@ -1264,13 +1264,16 @@ models:
       Python (src/sejm/derived/committee_transcripts.py).
     columns:
       - name: committee_sitting_key
-        description: PK, the sitting (stg_sejm__committee_sittings.committee_sitting_key).
+        description: >
+          PK, the sitting the record is from (stg_sejm__committee_sittings.committee_sitting_key).
+          For a record the API gives under a wrong sitting it differs from
+          stg_sejm__committee_sitting_html, which keeps the API's.
         data_tests:
           - unique
           - not_null
           - relationships:
               arguments:
-                to: ref('stg_sejm__committee_sitting_html')
+                to: ref('stg_sejm__committee_sittings')
                 field: committee_sitting_key
       - name: term
         description: Term of the Sejm (kadencja), e.g. 10.
