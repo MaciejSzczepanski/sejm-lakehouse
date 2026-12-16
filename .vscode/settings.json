@@ -2,5 +2,6 @@
     "python.analysis.typeCheckingMode": "standard",
     "python.analysis.inlayHints.functionReturnTypes": true,
     "python.analysis.inlayHints.variableTypes": true,
+    "ruff.lineLength": 88,
     "sqlfluff.executablePath": "${workspaceFolder}/.venv/bin/sqlfluff"
 }
