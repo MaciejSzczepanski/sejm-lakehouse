@@ -6,7 +6,8 @@ definitions.py refuses an asset no job materializes.
            legislation_ingestion   bills, prints, processes -> cover letters
            committees_ingestion    committees, their sittings and records -> utterances
            inquiries_ingestion     interpellations, written questions -> texts, duplicates
-           sittings_ingestion      the calendar: registers sitting and voting days, then
+           sittings_ingestion      the calendar: registers sitting and voting days, checks
+                                   which transcripts are published, then
                                    missing_sitting_days_sensor runs, a day each,
              statements_ingestion    statements -> utterances, interjections
              votings_ingestion       votings

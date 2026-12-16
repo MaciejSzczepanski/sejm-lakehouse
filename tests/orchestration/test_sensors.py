@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import dagster as dg
 import pytest
@@ -19,10 +20,12 @@ from orchestration.jobs import (
 )
 from orchestration.sensors import (
     dbt_build_sensor,
-    missing_days,
     missing_sitting_days_sensor,
+    statement_days_to_load,
+    voting_days_to_load,
 )
 from sejm.ingestion.config import CURRENT_TERM, WARSAW_TZ
+from tests.orchestration.fakes import FileLake
 
 TODAY = date(2026, 12, 16)
 
@@ -57,7 +60,64 @@ def instance() -> Iterator[dg.DagsterInstance]:
         yield instance
 
 
-def test_missing_days_are_past_not_loaded_and_of_the_term():
+@pytest.fixture
+def lake(tmp_path: Path) -> FileLake:
+    lake = FileLake(path=str(tmp_path / "lake.duckdb"))
+    with lake.connect() as con:
+        con.execute("CREATE SCHEMA raw")
+        con.execute(
+            "CREATE TABLE raw.statement_checks (sitting_day_key VARCHAR, term BIGINT, "
+            "statements_count BIGINT, _loaded_at TIMESTAMPTZ)"
+        )
+        con.execute(
+            "CREATE TABLE raw.statements (term BIGINT, _dagster_partition_key VARCHAR)"
+        )
+    return lake
+
+
+def check_day(lake: FileLake, key: str, *counts: int) -> None:
+    """The checks of a sitting day, one a day: how many statements the API listed."""
+    with lake.connect() as con:
+        for n, count in enumerate(counts):
+            con.execute(
+                "INSERT INTO raw.statement_checks VALUES ($key, $term, $count, "
+                "TIMESTAMPTZ '2026-12-01 06:07+01' + to_days($n))",
+                {"key": key, "term": int(key[:2]), "count": count, "n": n},
+            )
+
+
+def load_day(lake: FileLake, key: str, statements: int) -> None:
+    with lake.connect() as con:
+        con.execute(
+            "INSERT INTO raw.statements SELECT $term, $key FROM range($n)",
+            {"key": key, "term": int(key[:2]), "n": statements},
+        )
+
+
+@pytest.mark.parametrize(
+    ("listed", "loaded", "to_load"),
+    [
+        ([0], 0, False),
+        ([0, 0, 197], 0, True),
+        ([120, 197], 120, True),
+        ([120, 197], 197, False),
+        # The list is empty for a moment: what is loaded stays.
+        ([197, 0], 197, False),
+    ],
+    ids=["not published", "published", "published in parts", "loaded", "gone"],
+)
+def test_statement_day_is_loaded_when_the_api_has_other_statements(
+    lake: FileLake, listed: list[int], loaded: int, to_load: bool
+):
+    day = "10_71_2026-12-04"
+    check_day(lake, day, *listed)
+    load_day(lake, day, loaded)
+    check_day(lake, "10_70_2026-12-03", 0)
+    assert statement_days_to_load(lake, term=10) == ([day] if to_load else [])
+    assert statement_days_to_load(lake, term=11) == []
+
+
+def test_voting_days_to_load_are_past_not_loaded_and_of_the_term():
     known = [
         "9_81_2023-08-30",
         "10_71_2026-12-15",
@@ -65,20 +125,23 @@ def test_missing_days_are_past_not_loaded_and_of_the_term():
         "10_70_2026-12-03",
         "10_71_2026-12-16",
     ]
-    assert missing_days(known, ["10_70_2026-12-03"], term=10, today=TODAY) == [
-        "10_71_2026-12-14",
-        "10_71_2026-12-15",
-    ]
+    days = voting_days_to_load(known, ["10_70_2026-12-03"], term=10, today=TODAY)
+    assert days == ["10_71_2026-12-14", "10_71_2026-12-15"]
 
 
-def test_loaded_calendar_starts_the_missing_days(instance: dg.DagsterInstance):
+def test_loaded_calendar_starts_the_days_to_load(
+    instance: dg.DagsterInstance, lake: FileLake
+):
     yesterday = datetime.now(tz=WARSAW_TZ).date() - timedelta(days=1)
     loaded, missing = (
         f"{CURRENT_TERM}_{n}_{yesterday - timedelta(days=2 - n)}" for n in (1, 2)
     )
+    check_day(lake, loaded, 2)
+    load_day(lake, loaded, 2)
+    check_day(lake, missing, 2)
     instance.add_dynamic_partitions("sitting_day", [loaded, missing])
-    instance.add_dynamic_partitions("voting_day", [loaded])
-    dg.materialize([STATEMENTS], partition_key=loaded, instance=instance)
+    instance.add_dynamic_partitions("voting_day", [loaded, missing])
+    dg.materialize([VOTING_DAY], partition_key=loaded, instance=instance)
 
     run = DEFS.resolve_job_def(sittings_job.name).execute_in_process(
         partition_key=str(CURRENT_TERM), instance=instance
@@ -89,11 +152,12 @@ def test_loaded_calendar_starts_the_missing_days(instance: dg.DagsterInstance):
             dagster_instance=instance,
             dagster_run=run.dagster_run,
             dagster_event=run.get_run_success_event(),
-        )
+        ),
+        lake=lake,
     )
     assert [(r.job_name, r.partition_key) for r in requests] == [
         (statements_job.name, missing),
-        (votings_job.name, loaded),
+        (votings_job.name, missing),
     ]
 
 

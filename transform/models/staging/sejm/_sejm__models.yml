@@ -115,6 +115,17 @@ models:
         description: The API marks the day's sitting as the current one.
       - name: loaded_at
         description: When the row was loaded into the raw table (_loaded_at).
+      - name: statements_listed
+        description: >
+          Statements the API had for the day when last checked, 0 while the transcript is not
+          published. NULL for a day never checked - one loaded before the checks began.
+      - name: statements_loaded
+        description: Statements of the day in raw.statements.
+      - name: are_statements_loaded
+        description: >
+          The day's statements are loaded, all the API had when last checked. FALSE while the
+          transcript is not published or the day waits to be loaded.
+        data_tests: [not_null]
 
   - name: stg_sejm__statements
     description: >

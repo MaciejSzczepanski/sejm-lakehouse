@@ -5,10 +5,7 @@ from datetime import date, datetime
 
 import dagster as dg
 
-from orchestration.assets.sejm.partitions import (
-    sitting_day_partition,
-    voting_day_partition,
-)
+from orchestration.assets.sejm.partitions import voting_day_partition
 from orchestration.jobs import (
     assets_of,
     dbt_build_job,
@@ -17,14 +14,39 @@ from orchestration.jobs import (
     statements_job,
     votings_job,
 )
+from orchestration.resources import DuckLakeResource
 from sejm.ingestion.config import CURRENT_TERM, WARSAW_TZ
 from utils.keys import parse_sitting_day_key
 
-# The jobs of one day each: their partitions and the asset that tells a loaded day.
-_DAY_JOBS = [
-    (statements_job, sitting_day_partition, dg.AssetKey(["raw", "statements"])),
-    (votings_job, voting_day_partition, dg.AssetKey(["raw", "voting_day"])),
-]
+# Days whose transcript has a number of statements other than the rows loaded: one published
+# since, or one loaded before it was complete. A day with none in the API is not published.
+_STATEMENT_DAYS_QUERY = """
+WITH latest_checks AS (
+    SELECT DISTINCT ON (sitting_day_key)
+        sitting_day_key,
+        statements_count
+    FROM raw.statement_checks
+    WHERE term = $term
+    ORDER BY sitting_day_key, _loaded_at DESC
+),
+
+loaded AS (
+    SELECT
+        _dagster_partition_key AS sitting_day_key,
+        count(*) AS statements_count
+    FROM raw.statements
+    WHERE term = $term
+    GROUP BY 1
+)
+
+SELECT c.sitting_day_key
+FROM latest_checks AS c
+LEFT JOIN loaded AS l USING (sitting_day_key)
+WHERE
+    c.statements_count > 0
+    AND c.statements_count <> coalesce(l.statements_count, 0)
+ORDER BY c.sitting_day_key
+"""
 
 _UNFINISHED = [
     dg.DagsterRunStatus.QUEUED,
@@ -35,10 +57,17 @@ _UNFINISHED = [
 ]
 
 
-def missing_days(
+def statement_days_to_load(lake: DuckLakeResource, term: int) -> list[str]:
+    with lake.connect() as con:
+        rows = con.execute(_STATEMENT_DAYS_QUERY, {"term": term}).fetchall()
+    return [day for (day,) in rows]
+
+
+def voting_days_to_load(
     known: Iterable[str], loaded: Iterable[str], term: int, today: date
 ) -> list[str]:
-    """Keys of the term's days to load. Today is left for tomorrow: the day is not over."""
+    """The API lists only days that have votings, so a known day is one to load. Today is
+    left for tomorrow: the day is not over."""
 
     def is_due(key: str) -> bool:
         key_term, _, day = parse_sitting_day_key(key)
@@ -50,20 +79,30 @@ def missing_days(
 @dg.run_status_sensor(
     run_status=dg.DagsterRunStatus.SUCCESS,
     monitored_jobs=[sittings_job],
-    request_jobs=[job for job, _, _ in _DAY_JOBS],
+    request_jobs=[statements_job, votings_job],
 )
 def missing_sitting_days_sensor(
-    context: dg.RunStatusSensorContext,
+    context: dg.RunStatusSensorContext, lake: DuckLakeResource
 ) -> Iterator[dg.RunRequest]:
-    """Once the calendar is loaded, every past day of the current term not loaded yet. A day
-    that failed is tried again the next day. The days of an ended term are loaded by hand."""
+    """Once the calendar is loaded and the transcripts checked, the days of the current term
+    to load. A day that failed is tried again the next day. The days of an ended term are
+    loaded by hand."""
     today = datetime.now(tz=WARSAW_TZ).date()
-    for job, partitions_def, asset_key in _DAY_JOBS:
-        known = partitions_def.get_partition_keys(
+    voting_days = voting_days_to_load(
+        known=voting_day_partition.get_partition_keys(
             dynamic_partitions_store=context.instance
-        )
-        loaded = context.instance.get_materialized_partitions(asset_key)
-        for key in missing_days(known, loaded, CURRENT_TERM, today):
+        ),
+        loaded=context.instance.get_materialized_partitions(
+            dg.AssetKey(["raw", "voting_day"])
+        ),
+        term=CURRENT_TERM,
+        today=today,
+    )
+    for job, days in (
+        (statements_job, statement_days_to_load(lake, CURRENT_TERM)),
+        (votings_job, voting_days),
+    ):
+        for key in days:
             yield dg.RunRequest(
                 job_name=job.name,
                 partition_key=key,

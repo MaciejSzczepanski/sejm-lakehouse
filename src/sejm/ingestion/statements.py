@@ -52,38 +52,45 @@ schema_statements = pl.Schema(
 )
 
 
+def list_statements(client: SejmApiClient, sitting_day_key: str) -> pl.DataFrame:
+    """The statements the API has for the sitting day, without their texts. No rows until the
+    transcript is published: the API answers 200 with an empty list, for a day without a
+    sitting too. sitting_day_key format: 'term_sittingNr_date'."""
+    term, sitting_nr, sitting_date = parse_sitting_day_key(sitting_day_key)
+    response = client.fetch_data(
+        f"term{term}/proceedings/{sitting_nr}/{sitting_date}/transcripts"
+    )
+    return (
+        from_json(response.json(), schema_transcripts_day)
+        .explode("statements", empty_as_null=False, keep_nulls=False)
+        .unnest("statements")
+        .rename(to_snake)
+        .filter(pl.col("date") == sitting_date)
+    )
+
+
 def fetch_statements_for_day(
     client: SejmApiClient, sitting_day_key: str
 ) -> pl.DataFrame:
     """Statements in given sitting day. sitting_day_key format: 'term_sittingNr_date'."""
-    term, sitting_nr, sitting_date = parse_sitting_day_key(sitting_day_key)
-
-    response = client.fetch_data(
-        f"term{term}/proceedings/{sitting_nr}/{sitting_date}/transcripts"
-    )
-    statements_day = from_json(response.json(), schema_transcripts_day).explode(
-        "statements", empty_as_null=False, keep_nulls=False
-    )
+    term, _, _ = parse_sitting_day_key(sitting_day_key)
+    statements_day = list_statements(client, sitting_day_key)
     if statements_day.is_empty():
         return from_json([], schema_statements)
-    statements_day_meta = (
-        statements_day.unnest("statements")
-        .rename(to_snake)
-        .filter(pl.col("date") == sitting_date)
-        .with_columns(term=pl.lit(term, dtype=pl.Int32))
-        .with_columns(
-            link=pl.concat_str(
-                pl.lit("term"),
-                pl.col("term"),
-                pl.lit("/"),
-                pl.lit("proceedings/"),
-                pl.col("proceeding_num"),
-                pl.lit("/"),
-                pl.col("date"),
-                pl.lit("/"),
-                pl.lit("transcripts/"),
-                pl.col("num"),
-            )
+    statements_day_meta = statements_day.with_columns(
+        term=pl.lit(term, dtype=pl.Int32)
+    ).with_columns(
+        link=pl.concat_str(
+            pl.lit("term"),
+            pl.col("term"),
+            pl.lit("/"),
+            pl.lit("proceedings/"),
+            pl.col("proceeding_num"),
+            pl.lit("/"),
+            pl.col("date"),
+            pl.lit("/"),
+            pl.lit("transcripts/"),
+            pl.col("num"),
         )
     )
     statements_text = []

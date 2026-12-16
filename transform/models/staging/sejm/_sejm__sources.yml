@@ -24,6 +24,7 @@ sources:
       - name: process_details
       - name: sitting_days
       - name: sittings
+      - name: statement_checks
       - name: statements
       - name: voting_day
       - name: written_questions

@@ -1,29 +1,15 @@
 """PolarsDuckLakeIOManager on a DuckDB file in place of the lake."""
 
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 
 import dagster as dg
-import duckdb
 import polars as pl
 import pytest
 
-from orchestration.resources import DuckLakeResource, PolarsDuckLakeIOManager
+from orchestration.resources import PolarsDuckLakeIOManager
+from tests.orchestration.fakes import FileLake
 
 TERMS = dg.StaticPartitionsDefinition(["9", "10"])
-
-
-class FileLake(DuckLakeResource):
-    path: str
-
-    @contextmanager
-    def connect(self) -> Generator[duckdb.DuckDBPyConnection]:
-        con = duckdb.connect(self.path)
-        try:
-            yield con
-        finally:
-            con.close()
 
 
 @pytest.fixture
