@@ -33,6 +33,8 @@ deputies_schema = pl.Schema(
         ("voivodeship", pl.String),
         ("inactiveCause", pl.String),
         ("waiverDesc", pl.String),
+        ("oathDate", pl.Date),
+        ("mandateExpiryDate", pl.Date),
         ("term", pl.Int64),
     ]
 )
@@ -44,6 +46,12 @@ sittings_schema = pl.Schema(
         "number": pl.Int64,
         "current": pl.Boolean,
         "title": pl.String,
+        # HTML, as published on the Sejm's page of the sitting; the last three are served
+        # for the sitting under way
+        "agenda": pl.String,
+        "schedule": pl.String,
+        "currentAffairs": pl.String,
+        "votings": pl.String,
     }
 )
 
@@ -59,7 +67,6 @@ def fetch_deputies(client: SejmApiClient, term: int = CURRENT_TERM) -> pl.DataFr
     extra_keys = {k for row in records for k in row} - set(deputies_schema)
     if extra_keys:
         logger.warning("Schema has changed: unexpected keys %s", sorted(extra_keys))
-    # implement notification on change
     return from_json(records, deputies_schema).with_columns(
         term=pl.lit(term, dtype=pl.Int64),
     )

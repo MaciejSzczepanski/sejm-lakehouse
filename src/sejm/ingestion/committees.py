@@ -21,6 +21,7 @@ schema_committes_list = pl.Schema(
                     "joinDate": String,
                     "lastFirstName": String,
                     "lastName": String,
+                    "mandateExpired": String,
                 }
             )
         ),
@@ -49,6 +50,7 @@ schema_committee_details = pl.Schema(
                     "joinDate": String,
                     "lastFirstName": String,
                     "lastName": String,
+                    "mandateExpired": String,
                 }
             )
         ),
@@ -58,6 +60,7 @@ schema_committee_details = pl.Schema(
         "scope": String,
         "subCommittees": List(String),
         "type": String,
+        "dismissalDate": String,
     }
 )
 
@@ -89,6 +92,8 @@ schema_committee_members = pl.Schema(
 schema_committee_sittings = pl.Schema(
     {
         "agenda": String,
+        # mp3; rare, seen in a sitting without a video
+        "audio": String,
         "closed": Boolean,
         "code": String,
         "date": String,
@@ -108,6 +113,7 @@ schema_committee_sittings = pl.Schema(
                     "playerLinkIFrame": String,
                     "room": String,
                     "startDateTime": String,
+                    "subcommittee": String,
                     "title": String,
                     "transcribe": Boolean,
                     "type": String,

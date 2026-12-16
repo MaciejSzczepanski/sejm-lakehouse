@@ -1,18 +1,28 @@
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from polars._typing import PolarsDataType
 
 
 def to_snake(name: str) -> str:
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower()
 
 
-def _json_dtype(dtype: pl.DataType) -> pl.DataType:
+def _instance(dtype: PolarsDataType) -> pl.DataType:
+    """A type given as a class (pl.Date) as an instance of it. pl.Schema makes one of its
+    columns' types, but the fields of a pl.Struct stay as they were given."""
+    return dtype() if isinstance(dtype, type) else dtype
+
+
+def _json_dtype(dtype: PolarsDataType) -> pl.DataType:
     """Replace Date/Datetime with String recursively for raw JSON dict construction."""
+    dtype = _instance(dtype)
     if isinstance(dtype, (pl.Date, pl.Datetime)):
-        return pl.String
+        return pl.String()
     if isinstance(dtype, pl.List):
         return pl.List(_json_dtype(dtype.inner))
     if isinstance(dtype, pl.Struct):
@@ -22,7 +32,8 @@ def _json_dtype(dtype: pl.DataType) -> pl.DataType:
     return dtype
 
 
-def _has_temporal(dtype: pl.DataType) -> bool:
+def _has_temporal(dtype: PolarsDataType) -> bool:
+    dtype = _instance(dtype)
     if isinstance(dtype, (pl.Date, pl.Datetime)):
         return True
     if isinstance(dtype, pl.List):
@@ -32,7 +43,8 @@ def _has_temporal(dtype: pl.DataType) -> bool:
     return False
 
 
-def _parse_temporal(expr: pl.Expr, dtype: pl.DataType) -> pl.Expr:
+def _parse_temporal(expr: pl.Expr, dtype: PolarsDataType) -> pl.Expr:
+    dtype = _instance(dtype)
     if isinstance(dtype, pl.Date):
         return expr.str.to_date()
     if isinstance(dtype, pl.Datetime):

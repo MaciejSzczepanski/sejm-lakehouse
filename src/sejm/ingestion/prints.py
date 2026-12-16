@@ -5,6 +5,18 @@ import polars as pl
 from sejm.ingestion.client import SejmApiClient
 from utils.polars_schema import from_json
 
+_additional_print = {
+    "attachments": pl.List(pl.String),
+    "changeDate": pl.Datetime("ms"),
+    "deliveryDate": pl.Date,
+    "documentDate": pl.Date,
+    "number": pl.String,
+    "numberAssociated": pl.List(pl.String),
+    "processPrint": pl.List(pl.String),
+    "term": pl.Int64,
+    "title": pl.String,
+}
+
 print_schema = pl.Schema(
     {
         "attachments": pl.List(pl.String),
@@ -18,15 +30,9 @@ print_schema = pl.Schema(
         "additionalPrints": pl.List(
             pl.Struct(
                 {
-                    "attachments": pl.List(pl.String),
-                    "changeDate": pl.Datetime("ms"),
-                    "deliveryDate": pl.Date,
-                    "documentDate": pl.Date,
-                    "number": pl.String,
-                    "numberAssociated": pl.List(pl.String),
-                    "processPrint": pl.List(pl.String),
-                    "term": pl.Int64,
-                    "title": pl.String,
+                    **_additional_print,
+                    # Rare: print 1381 of term 9 has its opinions here, a level deeper.
+                    "additionalPrints": pl.List(pl.Struct(_additional_print)),
                 }
             )
         ),
@@ -64,6 +70,18 @@ processes_schema = pl.Schema(
     ]
 )
 
+# Corrections and errata to the prints of a process or of one of its stages.
+_other_documents = pl.List(
+    pl.Struct(
+        {
+            "number": pl.String,
+            "registeredDate": pl.String,
+            "documentDate": pl.String,
+            "title": pl.String,
+        }
+    )
+)
+
 process_details_schema = pl.Schema(
     [
         ("UE", pl.String),
@@ -99,7 +117,10 @@ process_details_schema = pl.Schema(
                                     "stageType": pl.String,
                                     "subCommittee": pl.Boolean,
                                     "committeeCode": pl.String,
+                                    "comment": pl.String,
+                                    "otherDocuments": _other_documents,
                                     "reportDate": pl.Date,
+                                    "remarks": pl.String,
                                     "type": pl.String,
                                     "voting": pl.Struct(
                                         {
@@ -145,6 +166,9 @@ process_details_schema = pl.Schema(
                         "position": pl.String,
                         "omittedInconsistent": pl.Boolean,
                         "organ": pl.String,
+                        # days a reading was continued on
+                        "continuedOn": pl.List(pl.String),
+                        "otherDocuments": _other_documents,
                     }
                 )
             ),
@@ -161,6 +185,7 @@ process_details_schema = pl.Schema(
         ("titleFinal", pl.String),
         ("rclLink", pl.String),
         ("rclNum", pl.String),
+        ("otherDocuments", _other_documents),
     ]
 )
 

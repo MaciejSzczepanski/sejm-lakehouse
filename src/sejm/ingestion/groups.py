@@ -23,6 +23,8 @@ schema_bilateral_group_details = pl.Schema(
                     "membershipEnd": String,  # null for most members (still in the group)
                     "membershipStart": String,
                     "name": String,
+                    # the member's mandate expired during the term
+                    "mandateEnd": String,
                     "senator": Boolean,
                     "type": String,
                 }
