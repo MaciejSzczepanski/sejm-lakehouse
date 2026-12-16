@@ -2,6 +2,7 @@ import dagster as dg
 from dagster_dbt import DbtCliResource
 
 from orchestration.assets.dbt_assets import sejm_dbt_models, sejm_dbt_project
+from orchestration.assets.lake_cleanup import lake_cleanup
 from orchestration.assets.sejm import derived as sejm_derived
 from orchestration.assets.sejm import raw as sejm_raw
 from orchestration.jobs import assets_of, jobs
@@ -47,6 +48,7 @@ assets = [
     *dg.load_assets_from_package_module(sejm_raw),
     *dg.load_assets_from_package_module(sejm_derived),
     sejm_dbt_models,
+    lake_cleanup,
 ]
 _check_sejm_api_pool(assets)
 _check_every_asset_has_a_job(assets)

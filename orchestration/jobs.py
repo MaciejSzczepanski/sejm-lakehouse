@@ -1,6 +1,7 @@
 """Every job. A job is an asset group: an asset joins a job by its group_name, and
 definitions.py refuses an asset no job materializes.
 
+    05:07  daily_lake_cleanup      deletes the old versions of the tables
     05:37  api_documentation_check
     06:07  daily_snapshots         deputies, clubs and their members, as they are today
            legislation_ingestion   bills, prints, processes -> cover letters
@@ -34,6 +35,7 @@ def _group_job(name: str, *groups: str) -> dg.UnresolvedAssetJobDefinition:
     return dg.define_asset_job(name, selection=dg.AssetSelection.groups(*groups))
 
 
+lake_cleanup_job = _group_job("daily_lake_cleanup", "lake_cleanup")
 api_documentation_job = _group_job("api_documentation_check", "api_documentation")
 
 snapshots_job = _group_job("daily_snapshots", "snapshots")
@@ -62,7 +64,7 @@ ingestion_jobs = [
     term_end_job,
 ]
 
-jobs = [api_documentation_job, *ingestion_jobs, dbt_build_job]
+jobs = [lake_cleanup_job, api_documentation_job, *ingestion_jobs, dbt_build_job]
 
 
 def assets_of(jobs: Iterable[dg.UnresolvedAssetJobDefinition]) -> dg.AssetSelection:

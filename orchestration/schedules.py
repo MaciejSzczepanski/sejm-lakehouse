@@ -13,6 +13,7 @@ from orchestration.jobs import (
     bilateral_groups_job,
     committees_job,
     inquiries_job,
+    lake_cleanup_job,
     legislation_job,
     sittings_job,
     snapshots_job,
@@ -49,6 +50,12 @@ def daily_snapshots_schedule(_: dg.ScheduleEvaluationContext):
 
 
 schedules = [
+    dg.ScheduleDefinition(
+        name="daily_lake_cleanup_schedule",
+        job=lake_cleanup_job,
+        cron_schedule="7 5 * * *",
+        execution_timezone=TIMEZONE,
+    ),
     dg.ScheduleDefinition(
         name="daily_api_documentation_schedule",
         job=api_documentation_job,
