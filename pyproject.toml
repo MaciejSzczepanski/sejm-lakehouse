@@ -66,3 +66,7 @@ strict = true
 testpaths = ["tests"]
 pythonpath = [".", "src"]
 addopts = ["--import-mode=importlib"]
+filterwarnings = [
+    # Dagster uses its own deprecated property when it configures a resource.
+    "ignore:InitResourceContext.dagster_run is deprecated:DeprecationWarning:dagster._core.execution.context.init",
+]

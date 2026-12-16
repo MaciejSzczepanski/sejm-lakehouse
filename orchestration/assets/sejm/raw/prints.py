@@ -47,7 +47,7 @@ def prints(
     # Incremental: only processes changed since the term's last load are fetched, so the
     # rows are appended (replace would drop the unchanged ones); stg_sejm__process_details
     # keeps the latest version of each process.
-    metadata={"write_mode": "append"},
+    metadata={"write_mode": "append", "allow_empty": True},
     pool=SEJM_API_POOL,
 )
 def process_details(
@@ -163,7 +163,7 @@ ORDER BY f.print_number
     key_prefix="raw",
     partitions_def=term_partition,
     # A log of download attempts: a row per attempt, never changed (see the docstring).
-    metadata={"write_mode": "append"},
+    metadata={"write_mode": "append", "allow_empty": True},
     # Only the tables have to be there - the prints to fetch are queried below.
     deps=[dg.AssetKey(["raw", "bills"]), prints],
     pool=SEJM_API_POOL,
@@ -219,7 +219,7 @@ def print_files(
         {
             "downloaded": int((df["http_status"] == 200).sum()),
             "not_found": int((df["http_status"] == 404).sum()),
-            "megabytes": round((df["size_bytes"].sum() or 0) / 1e6, 1),
+            "megabytes": round(int(df["size_bytes"].sum()) / 1e6, 1),
         }
     )
     return df

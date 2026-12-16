@@ -178,7 +178,7 @@ def committees_members(
     group_name="sejm",
     key_prefix="raw",
     # A log of fetch attempts: a row per attempt, never changed (see the docstring).
-    metadata={"write_mode": "append"},
+    metadata={"write_mode": "append", "allow_empty": True},
     # Only the table has to be there - the sittings to fetch are queried below, so loading
     # the partition through the IO manager would be wasted.
     deps=[commmittes_sittings],

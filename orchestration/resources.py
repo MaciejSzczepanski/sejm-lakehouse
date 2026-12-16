@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -23,7 +23,7 @@ class DuckLakeResource(dg.ConfigurableResource):
     env_prefix: str = "DUCKLAKE_PG"
 
     @contextmanager
-    def connect(self) -> Iterator[duckdb.DuckDBPyConnection]:
+    def connect(self) -> Generator[duckdb.DuckDBPyConnection]:
         con = connect_lake(self.env_prefix)
         try:
             yield con
@@ -72,6 +72,10 @@ def _decode_json_columns(df: pl.DataFrame, columns: list[str]) -> pl.DataFrame:
     return df.with_columns(decoded) if decoded else df
 
 
+# Schema of the tables loaded from the API as they are; the others are computed from them.
+RAW_SCHEMA = "raw"
+
+
 def _ident(*parts: str) -> str:
     return ".".join('"' + p.replace('"', '""') + '"' for p in parts)
 
@@ -85,6 +89,10 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
     by a migration in sejm/lake/migrations); INSERT ... BY NAME fails on a column the table
     doesn't have instead of dropping it. pl.List/pl.Struct columns are written as JSON text
     into a JSON column, as they are into a list or struct column (BIGINT[], STRUCT(...)).
+
+    A load of no rows into the raw schema fails: the API has something to answer wherever it
+    is asked for a whole list, so nothing means a fault. metadata={"allow_empty": True} is for
+    the assets that load only what is new.
 
     metadata={"write_mode": ...} picks how rows are written; every mode runs in one
     transaction, so a failed load leaves the table as it was:
@@ -121,6 +129,10 @@ class PolarsDuckLakeIOManager(dg.ConfigurableIOManager):
         if write_mode not in allowed_modes:
             raise ValueError(
                 f"write_mode must be in {allowed_modes}, got {write_mode!r}"
+            )
+        if schema == RAW_SCHEMA and obj.is_empty() and not metadata.get("allow_empty"):
+            raise dg.Failure(
+                f"no rows for {schema}.{table} - what it has stays as it was"
             )
         target = _ident(schema, table)
         insert = f"INSERT INTO {target} BY NAME SELECT * FROM _df"
