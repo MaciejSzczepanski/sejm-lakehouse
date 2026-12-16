@@ -4,6 +4,10 @@ from dagster_dbt import DbtCliResource
 from orchestration.assets.dbt_assets import sejm_dbt_models, sejm_dbt_project
 from orchestration.assets.sejm import derived as sejm_derived
 from orchestration.assets.sejm import raw as sejm_raw
+from orchestration.assets.sejm.raw.api_documentation import (
+    api_documentation_job,
+    daily_api_documentation_schedule,
+)
 from orchestration.assets.sejm.raw.inquiry import (
     daily_interpellations_check_sensor,
     daily_written_questions_check_sensor,
@@ -60,12 +64,17 @@ defs = dg.Definitions(
         voting_job,
         snapshots_job,
         term_end_job,
+        api_documentation_job,
     ],
     sensors=[
         daily_interpellations_check_sensor,
         daily_written_questions_check_sensor,
     ],
-    schedules=[daily_voting_check_schedule, daily_snapshots_schedule],
+    schedules=[
+        daily_voting_check_schedule,
+        daily_snapshots_schedule,
+        daily_api_documentation_schedule,
+    ],
     resources={
         "lake": lake,
         "lake_io_manager": PolarsDuckLakeIOManager(lake=lake),
