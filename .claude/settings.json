@@ -4,6 +4,11 @@
       "Read(/.env)",
       "Read(/.env.dev)",
       "Read(/.env.prod)"
+    ],
+    "ask": [
+      "Bash(make *db-reset*)",
+      "Bash(make *db-wipe*)",
+      "Bash(make *db-restore*)"
     ]
   }
 }

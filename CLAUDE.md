@@ -1,0 +1,20 @@
+# sejm-lakehouse
+
+## Working here
+
+- Check changes with `make test` and `make lint`. Run dbt through make, with a selection:
+  `make dbt ARGS="build -s stg_sejm__prints+"`.
+- Query the lake with `echo "from marts.obt_sejm__inquiry limit 5;" | make -s lake-sql`.
+- The local stack is the development one (`.env.dev`), but it runs on a schedule: host commands
+  write to the same lake as the containers, and the code is mounted into them, so even an
+  uncommitted edit reaches the next scheduled run.
+- `make dbt` bypasses Dagster's `dbt` pool: check that no build is running first.
+- After changing the logic of an incremental model, rebuild it and what follows it with
+  `--full-refresh`; otherwise the old rows stay, without an error.
+
+## Style
+
+- Prefer the simple solution; name the gap it leaves in a sentence instead of covering every case.
+- Code, comments, docs and commits in English.
+- Comments say why, not what.
+- Commit subject: lowercase, no prefix. Body: why, and what has to be run afterwards.
