@@ -363,7 +363,9 @@ models:
         description: Number of the voting within the sitting; does not restart on its next day.
         data_tests: [not_null]
       - name: club
-        description: Club abbreviation as reported with the votes (e.g. KO, PiS, niez.).
+        description: >
+          The club's id over time, its present short name (KO, PiS, Polska2050, niez.), as
+          dim_sejm__clubs.club_id; a renamed club is one club.
         data_tests: [not_null]
       - name: compared_club
         description: The other club in the voting; compared_* columns describe it.
@@ -485,7 +487,9 @@ models:
         description: Number of the sitting (posiedzenie) within the term.
         data_tests: [not_null]
       - name: club
-        description: Club abbreviation as reported with the votes (e.g. KO, PiS, niez.).
+        description: >
+          The club's id over time, its present short name (KO, PiS, Polska2050, niez.), as
+          dim_sejm__clubs.club_id; a renamed club is one club.
         data_tests: [not_null]
       - name: compared_club
         description: The other club.

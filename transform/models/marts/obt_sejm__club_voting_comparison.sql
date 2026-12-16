@@ -3,6 +3,10 @@
 -- there twice, once from either side (filter on is_ordered_pair for one row per pair), so a
 -- single club's row set holds all its partners.
 --
+-- A club is its id over time (club_id of fct_sejm__club_voting_lines), not its name of the
+-- day: Polska2050-TD and Polska2050 are one club, else a renamed club would be two, each with
+-- a part of the votings.
+--
 -- A line is 'no_line' when the club split (a tie, or no option over half the votes for the
 -- majority lines, see fct_sejm__club_voting_lines). The is_same_*_line flags are true only
 -- when both clubs had a line and it was the same; has_both_*_lines marks the votings where
@@ -10,7 +14,7 @@
 WITH club_line AS (
     SELECT
         voting_key,
-        club,
+        club_id AS club,
         voting_fraction,
         voting_fraction_wo_absent,
         voting_line_majority,
@@ -51,7 +55,6 @@ votings AS (
 ),
 
 -- club names from the API's club list (dim_sejm__clubs); NULL for clubs it no longer lists.
--- Joined on the club's name of the day, as reported with the votes.
 clubs AS (
     SELECT
         term,

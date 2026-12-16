@@ -4,6 +4,7 @@
 -- line (fct_sejm__club_voting_lines) the counts are: the votings where both clubs had a line
 -- (has_both_*), where it was the same (same_*) and the share of the two. The counts sum
 -- further to a month or the term; the shares do not - recompute them from the sums.
+-- A club is its id over time, as in the source, so a renamed club sums up as one.
 WITH comparison AS (
     SELECT
         term,

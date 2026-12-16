@@ -6,6 +6,7 @@ The app reads only the `marts` schema (plus `staging.stg_sejm__deputies` for nam
 """
 
 from collections.abc import Sequence
+from itertools import cycle
 
 import altair as alt
 import duckdb
@@ -125,6 +126,20 @@ def club_scale(clubs: Sequence[str]) -> alt.Scale:
     return alt.Scale(
         domain=domain,
         range=[slots[CLUB_SLOTS[c]] if c in CLUB_SLOTS else other for c in domain],
+    )
+
+
+def club_shapes(clubs: Sequence[str]) -> alt.Scale:
+    """Point shapes for the clubs present in a chart, to go with club_scale().
+
+    The clubs without a colour are all the same grey, so each gets a shape of its own; the
+    coloured ones are circles. The domain is that of club_scale(), so the two share a legend.
+    """
+    domain = club_scale(clubs).domain
+    shapes = cycle(["square", "triangle-up", "diamond", "cross", "triangle-down"])
+    return alt.Scale(
+        domain=domain,
+        range=["circle" if c in CLUB_SLOTS else next(shapes) for c in domain],
     )
 
 

@@ -5,6 +5,7 @@ from common import (
     CLUB_SLOTS,
     SEQUENTIAL_SCHEME,
     club_scale,
+    club_shapes,
     data_view,
     fmt_pct,
     line_kind_filter,
@@ -67,7 +68,8 @@ pairs = query(
 club_votings = (
     pairs.group_by("club")
     .agg(pl.col("both_lines").max().alias("n"))
-    .sort("n", descending=True)
+    # by name on a tie: options in a changed order would reset the choice of clubs
+    .sort(["n", "club"], descending=[True, False])
 )
 default_clubs = club_votings.filter(pl.col("n") >= 200)["club"].to_list()
 clubs = st.multiselect("Kluby", club_votings["club"].to_list(), default=default_clubs)
@@ -122,11 +124,24 @@ else:
 
 st.subheader("Zgodność jednego klubu z innymi w czasie")
 c1, c2 = st.columns([1, 3])
-own_clubs = [c for c in order if c in CLUB_SLOTS]
-if not own_clubs:
+if not order:
     st.info("Wybierz kluby powyżej.")
     st.stop()
-club = c1.selectbox("Klub", own_clubs)
+club = c1.selectbox("Klub", order)
+others = [c for c in order if c != club]
+# The clubs of the coalition vote nearly the same, so their lines lie on one another: by
+# default the first of them (in the order of CLUB_SLOTS) stands for all.
+coalition = query(
+    "select distinct club_id from seeds.coalition_clubs where term = $1", [term]
+)["club_id"].to_list()
+coloured = [c for c in CLUB_SLOTS if c in others]
+against = c2.multiselect(
+    "Porównywane kluby",
+    others,
+    default=[c for c in coloured if c in coalition][:1]
+    + [c for c in coloured if c not in coalition],
+    help="Do wyboru są kluby zaznaczone nad macierzą.",
+)
 trend = query(
     f"""
     select date_trunc('month', first_voting_date)::date as month, compared_club,
@@ -139,12 +154,19 @@ trend = query(
     order by month
     """,
     [term, club, date_from, date_to],
-).filter(pl.col("compared_club").is_in([c for c in own_clubs if c != club]))
-c2.caption(
-    "Miesiące z mniej niż 10 wspólnymi głosowaniami z linią są pominięte. "
-    "Kluby bez własnego koloru (małe, niezrzeszeni) nie są pokazywane."
+).filter(pl.col("compared_club").is_in(against))
+st.caption(
+    (
+        "Kluby koalicji głosują prawie tak samo, więc domyślnie jest tu jeden z nich. "
+        if coalition
+        else ""
+    )
+    + "Oś pionowa dopasowuje się do wybranych klubów i nie musi zaczynać się od zera. Miesiące "
+    "z mniej niż 10 wspólnymi głosowaniami z linią są pominięte."
 )
-if trend.is_empty():
+if not against:
+    st.info("Wybierz kluby do porównania.")
+elif trend.is_empty():
     st.info("Za mało danych.")
 else:
     base = alt.Chart(trend).encode(
@@ -153,7 +175,7 @@ else:
             "same_share:Q",
             title="Ta sama linia",
             axis=alt.Axis(format="%"),
-            scale=alt.Scale(domain=[0, 1]),
+            scale=alt.Scale(zero=False),
         ),
         color=alt.Color(
             "compared_club:N",
@@ -167,11 +189,14 @@ else:
             alt.Tooltip("both_lines:Q", title="Oba kluby z linią", format=",d"),
         ],
     )
-    show(
-        (
-            base.mark_line(strokeWidth=2) + base.mark_point(size=40, filled=True)
-        ).properties(height=320)
+    points = base.mark_point(size=60, filled=True).encode(
+        shape=alt.Shape(
+            "compared_club:N",
+            scale=club_shapes(trend["compared_club"].unique()),
+            title="Porównywany klub",
+        )
     )
+    show((base.mark_line(strokeWidth=2) + points).properties(height=420))
     data_view(
         trend.pivot(on="compared_club", index="month", values="same_share").sort(
             "month"
