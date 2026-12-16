@@ -10,6 +10,9 @@
 --
 -- Typical filters:
 --   heckling between deputies              deputy_pair_key IS NOT NULL
+--                                          AND NOT is_in_presiding_turn
+--   heckling of the presiding officer      deputy_pair_key IS NOT NULL
+--                                          AND is_in_presiding_turn
 --   heckling of deputies' own speeches     interjection_kind = 'verbal'
 --                                          AND interrupted_is_statement_speaker
 --                                          AND NOT is_proceedings_record
@@ -101,6 +104,9 @@ SELECT  -- noqa: ST06
     i.interrupted_government_function,
     i.interrupted_is_rapporteur,
     i.interrupted_is_statement_speaker,
+    -- a marshal giving a speech of their own is not presiding
+    i.interrupted_speaker_type = 'sejm_presidium'
+    AND NOT i.interrupted_is_statement_speaker AS is_in_presiding_turn,
     ir.deputy_id AS interrupted_deputy_id,
     ir.deputy_name_sortable AS interrupted_name_sortable,
     irc.club_id AS interrupted_club_id_at_sitting,

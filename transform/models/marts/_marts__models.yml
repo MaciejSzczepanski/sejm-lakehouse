@@ -835,6 +835,13 @@ models:
           The note is in the statement speaker's own turn; false - in a turn woven in (e.g.
           the presiding officer's, heckled while calling to order).
         data_tests: [not_null]
+      - name: is_in_presiding_turn
+        description: >
+          The note is in a turn of the Marshal or a vice-marshal presiding; false when they
+          give a speech of their own. Splits the heckling between deputies into
+          agg_sejm__presiding_officer_interjections (true) and
+          agg_sejm__deputy_pair_interjections (false).
+        data_tests: [not_null]
       - name: interrupted_deputy_id
         description: Deputy whose turn the note is in - heckled, or reacted to (API MP id).
       - name: interrupted_name_sortable
@@ -854,9 +861,10 @@ models:
       Grain: (deputy_pair_key, term, sitting_number, sitting_date); PK deputy_pair_sitting_day_key.
       Heckling between two deputies, one row per pair of deputies and sitting day - the
       verbal notes of obt_sejm__statement_interjections with a deputy_pair_key, summed up
-      with the direction, the place (speeches, presiding officer's turns, statement 0) and
-      the agenda items kept; sums further to a sitting, a month or the term. Deputies a and b
-      are the pair in alphabetical order, as in deputy_pair_label.
+      with the direction and the agenda items kept; sums further to a sitting, a month or the
+      term. Notes in the turns of the presiding officer are left out, see
+      agg_sejm__presiding_officer_interjections. Deputies a and b are the pair in alphabetical
+      order, as in deputy_pair_label.
     data_tests:
       - dbt_utils.expression_is_true:
           arguments:
@@ -922,12 +930,73 @@ models:
         description: Notes of deputy a in turns of deputy b.
       - name: b_to_a_count
         description: Notes of deputy b in turns of deputy a.
-      - name: in_speeches_count
-        description: Notes in the speaker's own turn of a speech (statement 0 excluded).
-      - name: in_presiding_turns_count
-        description: Notes in a turn of the presiding officer - one of the two was presiding.
-      - name: in_proceedings_record_count
-        description: Notes in statement 0, the record of the presiding officers.
+      - name: interjection_char_count
+        description: Characters of the notes' text.
+      - name: interjection_tokens_count
+        description: Words of the notes' text (macros/count_tokens.sql).
+
+  - name: agg_sejm__presiding_officer_interjections
+    description: >
+      Grain: (interjector_deputy_id, presiding_deputy_id, term, sitting_number, sitting_date);
+      PK interjector_presiding_day_key.
+      Heckling of the presiding officer, one row per interjecting deputy, officer and sitting
+      day - the verbal notes of obt_sejm__statement_interjections with a deputy_pair_key and
+      is_in_presiding_turn, summed up; sums further to a sitting, a month or the term. A note
+      is in the officer's turn, not always aimed at them.
+    columns:
+      - name: interjector_presiding_day_key
+        description: Surrogate PK of the row (deputy, officer, sitting day), for the unique test.
+        data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: sitting_number
+        description: Number of the sitting (posiedzenie) within the term.
+      - name: sitting_date
+        description: Day of the sitting.
+        data_tests: [not_null]
+      - name: sitting_title
+        description: Title of the sitting as the API gives it (dim_sejm__sittings).
+      - name: sitting_year
+        description: Year of sitting_date.
+      - name: sitting_month
+        description: Month of sitting_date, 1-12.
+      - name: sitting_day_of_month
+        description: Day of the month of sitting_date.
+      - name: sitting_day_of_week
+        description: Day of the week of sitting_date, 0 = Sunday.
+      - name: sitting_day_name
+        description: English name of the day of the week of sitting_date, e.g. Monday.
+      - name: interjector_deputy_id
+        description: The interjecting deputy (API MP id).
+        data_tests: [not_null]
+      - name: interjector_name
+        description: First and last name of interjector_deputy_id (dim_sejm__deputies).
+        data_tests: [not_null]
+      - name: interjector_name_sortable
+        description: The same name, last name first.
+      - name: interjector_club_id_at_sitting
+        description: Club of the interjecting deputy on the sitting day (NULL if in none).
+      - name: interjector_club_name_at_sitting
+        description: Full name of interjector_club_id_at_sitting.
+      - name: presiding_deputy_id
+        description: >
+          The Marshal or vice-marshal whose turn the notes are in (API MP id) - one deputy
+          whichever of the two offices they held.
+        data_tests: [not_null]
+      - name: presiding_name
+        description: First and last name of presiding_deputy_id (dim_sejm__deputies).
+        data_tests: [not_null]
+      - name: presiding_name_sortable
+        description: The same name, last name first.
+      - name: presiding_club_id_at_sitting
+        description: Club of the presiding officer on the sitting day (NULL if in none).
+      - name: presiding_club_name_at_sitting
+        description: Full name of presiding_club_id_at_sitting.
+      - name: is_same_club
+        description: Both in the same club on the sitting day; NULL unless both have one.
+      - name: interjections_count
+        description: Verbal notes of the deputy in turns of the officer.
+        data_tests: [not_null]
       - name: interjection_char_count
         description: Characters of the notes' text.
       - name: interjection_tokens_count

@@ -1,8 +1,11 @@
 -- Heckling between two deputies, one row per pair of deputies and sitting day: the verbal
--- notes of obt_sejm__statement_interjections with a deputy_pair_key, summed up. Nothing is
--- lost to the grain - the direction (a_to_b / b_to_a), where the notes were (speeches, the
--- presiding officer's turns, statement 0) and what they concerned (agenda items) are kept -
--- so it sums further to a pair over a sitting, a month, the term.
+-- notes of obt_sejm__statement_interjections with a deputy_pair_key, summed up. The direction
+-- (a_to_b / b_to_a) and what the notes concerned (agenda items) are kept, so it sums further
+-- to a pair over a sitting, a month, the term.
+--
+-- Notes in the turns of the presiding officer are left out, they are in
+-- agg_sejm__presiding_officer_interjections: there the heckling goes one way only, as the
+-- officer's own cutting in is recorded as turns, not notes, and it would top the ranking.
 --
 -- Deputy a and deputy b are the pair in alphabetical order (surname first), as in
 -- deputy_pair_label; a_to_b counts the notes of a in turns of b.
@@ -20,11 +23,8 @@ WITH notes AS (
         sitting_day_of_week,
         sitting_day_name,
         statement_number,
-        is_proceedings_record,
         agenda_item_numbers,
         agenda_title,
-        interrupted_is_statement_speaker,
-        interrupted_speaker_type,
         interjection_char_count,
         interjection_tokens_count,
         interjector_deputy_id,
@@ -43,7 +43,7 @@ WITH notes AS (
             AND interjector_deputy_id < interrupted_deputy_id
         ) AS is_a_interjecting
     FROM {{ ref('obt_sejm__statement_interjections') }}
-    WHERE deputy_pair_key IS NOT NULL
+    WHERE deputy_pair_key IS NOT NULL AND NOT is_in_presiding_turn
 ),
 
 -- each note seen from deputy a and deputy b
@@ -122,12 +122,6 @@ SELECT  -- noqa: ST06
     count(*) AS interjections_count,
     count(*) FILTER (WHERE is_a_interjecting) AS a_to_b_count,
     count(*) FILTER (WHERE NOT is_a_interjecting) AS b_to_a_count,
-    count(*) FILTER (
-        WHERE interrupted_is_statement_speaker AND NOT is_proceedings_record
-    ) AS in_speeches_count,
-    count(*) FILTER (WHERE interrupted_speaker_type = 'sejm_presidium')
-        AS in_presiding_turns_count,
-    count(*) FILTER (WHERE is_proceedings_record) AS in_proceedings_record_count,
     sum(interjection_char_count) AS interjection_char_count,
     sum(interjection_tokens_count) AS interjection_tokens_count
 FROM sides

@@ -26,7 +26,8 @@ term = term_filter(
 st.title("Okrzyki z sali")
 st.caption(
     "Uwagi stenografów w wystąpieniach (`obt_sejm__statement_interjections`, "
-    "`agg_sejm__deputy_pair_interjections`): kto, komu i co wtrącił. Kluby są z dnia posiedzenia."
+    "`agg_sejm__deputy_pair_interjections`, `agg_sejm__presiding_officer_interjections`): kto, "
+    "komu i co wtrącił. Kluby są z dnia posiedzenia."
 )
 
 bounds = query(
@@ -347,6 +348,7 @@ st.caption(
 )
 
 st.subheader("Pary posłów, którzy przerywają sobie najczęściej")
+st.caption("Bez okrzyków w turach prowadzącego obrady - te są w następnej sekcji.")
 pairs = query(
     """
     select deputy_pair_key, any_value(deputy_pair_label) as pair,
@@ -354,7 +356,6 @@ pairs = query(
            string_agg(distinct b_club_id_at_sitting, ', ') as b_clubs,
            sum(interjections_count) as interjections,
            sum(a_to_b_count) as a_to_b, sum(b_to_a_count) as b_to_a,
-           sum(in_presiding_turns_count) as in_presiding_turns,
            count(distinct sitting_date) as days,
            bool_or(is_same_club) as ever_same_club
     from marts.agg_sejm__deputy_pair_interjections
@@ -376,15 +377,80 @@ st.dataframe(
         "interjections": st.column_config.NumberColumn("Okrzyki"),
         "a_to_b": st.column_config.NumberColumn("A → B"),
         "b_to_a": st.column_config.NumberColumn("B → A"),
-        "in_presiding_turns": st.column_config.NumberColumn(
-            "Gdy jedno prowadziło obrady"
-        ),
         "days": st.column_config.NumberColumn("Dni"),
         "ever_same_club": "Ten sam klub",
     },
 )
 
+st.subheader("Kto przerywa prowadzącemu obrady")
+st.caption(
+    "Okrzyki w turach marszałka i wicemarszałków, gdy prowadzą obrady. Nie każdy jest do nich: "
+    "bywają odpowiedzi na pytanie albo uwagi do innych posłów. Liczby są bez poprawki na to, jak "
+    "długo kto prowadził obrady. Wtrąceń samego prowadzącego tu nie ma, bo stenogram zapisuje je "
+    "jako osobne wypowiedzi."
+)
+left, right = st.columns(2)
+presiding_hecklers = query(
+    """
+    select interjector_deputy_id, any_value(interjector_name) as name,
+           string_agg(distinct interjector_club_id_at_sitting, ', ') as clubs,
+           sum(interjections_count) as interjections,
+           coalesce(sum(interjections_count) filter (where is_same_club), 0) as at_own_club,
+           count(distinct sitting_date) as days
+    from marts.agg_sejm__presiding_officer_interjections
+    where term = $1 and sitting_date between $2 and $3
+    group by interjector_deputy_id
+    order by interjections desc
+    limit 200
+    """,
+    params,
+)
+presiding_pairs = query(
+    """
+    select any_value(interjector_name) as name,
+           string_agg(distinct interjector_club_id_at_sitting, ', ') as clubs,
+           any_value(presiding_name) as presiding,
+           sum(interjections_count) as interjections,
+           count(distinct sitting_date) as days
+    from marts.agg_sejm__presiding_officer_interjections
+    where term = $1 and sitting_date between $2 and $3
+    group by interjector_deputy_id, presiding_deputy_id
+    order by interjections desc
+    limit 5
+    """,
+    params,
+)
+with left:
+    st.markdown("**Łącznie:** wszystkim prowadzącym")
+    st.dataframe(
+        presiding_hecklers.drop("interjector_deputy_id"),
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "name": "Poseł",
+            "clubs": "Klub(y)",
+            "interjections": st.column_config.NumberColumn("Okrzyki"),
+            "at_own_club": st.column_config.NumberColumn("Do własnego klubu"),
+            "days": st.column_config.NumberColumn("Dni"),
+        },
+    )
+with right:
+    st.markdown("**5 najczęstszych par:** poseł → marszałek lub wicemarszałek")
+    st.dataframe(
+        presiding_pairs,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "name": "Poseł",
+            "clubs": "Klub(y)",
+            "presiding": "Prowadzący",
+            "interjections": st.column_config.NumberColumn("Okrzyki"),
+            "days": st.column_config.NumberColumn("Dni"),
+        },
+    )
+
 st.subheader("Najczęściej przerywający")
+st.caption("Bez okrzyków w turach prowadzącego obrady.")
 hecklers = query(
     """
     select interjector_deputy_id, any_value(interjector_name) as name,
@@ -396,6 +462,7 @@ hecklers = query(
     from marts.obt_sejm__statement_interjections
     where term = $1 and sitting_date between $2 and $3
       and interjection_kind = 'verbal' and interjector_deputy_id is not null
+      and not is_in_presiding_turn
     group by interjector_deputy_id
     order by interjections desc
     limit 200
