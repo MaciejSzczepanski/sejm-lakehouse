@@ -72,9 +72,10 @@ if monthly.is_empty():
 else:
     # Measures of different scale: small multiples, each with its own y axis, sharing the
     # x domain so the months line up.
-    months = alt.Scale(
-        domain=[monthly["month"].min().isoformat(), monthly["month"].max().isoformat()]
-    )
+    first, last = monthly.select(
+        pl.col("month").min().alias("first"), pl.col("month").max().alias("last")
+    ).row(0)
+    months = alt.Scale(domain=[first.isoformat(), last.isoformat()])
     for activity in monthly["activity"].unique(maintain_order=True):
         st.markdown(f"**{activity}**")
         show(

@@ -196,7 +196,8 @@ elif measure == "share":
     value, title = "share", "Udział w okrzykach klubu"
     label = (pl.col("share") * 100).round(0).cast(pl.Int64).cast(pl.String) + "%"
     strong = pl.col("share") >= 0.6 * pl.col("share").max()
-    scale = alt.Scale(scheme=SEQUENTIAL_SCHEME, domain=[0, cells["share"].max()])
+    top_share = cells.select(pl.col("share").max()).item()
+    scale = alt.Scale(scheme=SEQUENTIAL_SCHEME, domain=[0, top_share])
     legend = alt.Legend(title=title, format="%")
     st.caption("Każdy wiersz sumuje się do 100%: kogo przerywa dany klub.")
 else:
@@ -493,7 +494,7 @@ kind = c2.selectbox(
         "verbal": "słowny",
         "reaction": "reakcja sali",
         "procedural": "proceduralny",
-    }.get,
+    }.__getitem__,
 )
 found = query(
     """

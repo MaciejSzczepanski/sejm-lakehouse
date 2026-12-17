@@ -59,7 +59,7 @@ by_club = query(
     params,
 ).with_columns((pl.col("rebel_votes") / pl.col("votes")).alias("rebel_share"))
 
-total_votes, total_rebel = by_club["votes"].sum(), by_club["rebel_votes"].sum()
+total_votes, total_rebel = by_club.select(pl.col("votes", "rebel_votes").sum()).row(0)
 m1, m2, m3 = st.columns(3)
 m1.metric("Głosy oddane w klubach z linią", fmt_int(total_votes))
 m2.metric("Głosy wbrew linii", fmt_int(total_rebel))
@@ -195,7 +195,7 @@ st.dataframe(
             "Udział wbrew",
             format="percent",
             min_value=0.0,
-            max_value=float(shown["rebel_share"].max() or 1.0),
+            max_value=shown.select(pl.col("rebel_share").max()).item() or 1.0,
         ),
     },
 )
@@ -207,7 +207,7 @@ if names.is_empty():
 deputy_id = st.selectbox(
     "Poseł",
     names["deputy_id"].to_list(),
-    format_func=dict(zip(names["deputy_id"], names["deputy_name"])).get,
+    format_func=dict(zip(names["deputy_id"], names["deputy_name"])).__getitem__,
 )
 votes = query(
     f"""

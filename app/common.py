@@ -5,13 +5,15 @@ The app reads only the `marts` schema (plus `seeds`), through a READ_ONLY attach
 so it can never write to it.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from itertools import cycle
 
 import altair as alt
 import duckdb
 import polars as pl
 import streamlit as st
+from altair.typing import ChartType
+from streamlit.delta_generator import DeltaGenerator
 
 from utils.db import LAKE, connect_lake
 
@@ -115,7 +117,7 @@ def fold_club(col: str) -> pl.Expr:
     )
 
 
-def club_scale(clubs: Sequence[str]) -> alt.Scale:
+def club_scale(clubs: Iterable[str]) -> alt.Scale:
     """Colour scale for the clubs present in a chart, each in its fixed colour."""
     slots = _SLOTS_DARK if _is_dark() else _SLOTS_LIGHT
     other = _OTHER_DARK if _is_dark() else _OTHER_LIGHT
@@ -129,7 +131,7 @@ def club_scale(clubs: Sequence[str]) -> alt.Scale:
     )
 
 
-def club_shapes(clubs: Sequence[str]) -> alt.Scale:
+def club_shapes(clubs: Iterable[str]) -> alt.Scale:
     """Point shapes for the clubs present in a chart, to go with club_scale().
 
     The clubs without a colour are all the same grey, so each gets a shape of its own; the
@@ -251,7 +253,7 @@ def legend_top() -> alt.Legend:
     )
 
 
-def show(chart: alt.TopLevelMixin) -> None:
+def show(chart: ChartType) -> None:
     """Render an Altair chart full width, with Polish number formats."""
     st.altair_chart(chart.configure(locale=_PL_LOCALE), width="stretch")
 
@@ -299,12 +301,12 @@ LINE_KINDS: dict[tuple[str, str], str] = {
 }
 
 
-def line_kind_filter(container=st) -> tuple[str, str]:
+def line_kind_filter(container: DeltaGenerator) -> tuple[str, str]:
     """Definition of a club's line; returns (stem, suffix) for building column names."""
     return container.selectbox(
         "Linia klubu",
         list(LINE_KINDS),
-        format_func=LINE_KINDS.get,
+        format_func=LINE_KINDS.__getitem__,
         help=(
             "Jak wyznaczyć stanowisko klubu w głosowaniu. Głosowanie, w którym żadna opcja "
             "nie spełnia warunku, nie ma linii i nie wchodzi do mianownika."
