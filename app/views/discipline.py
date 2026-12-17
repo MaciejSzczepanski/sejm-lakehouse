@@ -2,8 +2,8 @@ import altair as alt
 import polars as pl
 import streamlit as st
 from common import (
-    CLUB_SLOTS,
     club_scale,
+    club_shapes,
     data_view,
     fmt_int,
     fmt_pct,
@@ -107,44 +107,62 @@ else:
     data_view(clubs.drop("color_club"))
 
 st.subheader("W czasie")
-monthly = (
-    query(
-        f"""
+monthly = query(
+    f"""
     select date_trunc('month', voted_date)::date as month, club_id as club,
            sum({votes_col}) as votes, sum({rebel_col}) as rebel_votes
     {BASE}
     group by all
-    having sum({votes_col}) >= 500
+    having sum({votes_col}) >= 100
     order by month
     """,
-        params,
-    )
-    .filter(pl.col("club").is_in(list(CLUB_SLOTS)))
-    .with_columns((pl.col("rebel_votes") / pl.col("votes")).alias("rebel_share"))
+    params,
+).with_columns((pl.col("rebel_votes") / pl.col("votes")).alias("rebel_share"))
+largest = (
+    monthly.group_by("club")
+    .agg(pl.col("votes").sum())
+    .sort(["votes", "club"], descending=[True, False])["club"]
+    .to_list()
 )
-st.caption("Kluby z własnym kolorem; miesiące z co najmniej 500 głosami klubu.")
-if not monthly.is_empty():
-    base = alt.Chart(monthly).encode(
+picked = st.multiselect(
+    "Kluby",
+    largest,
+    default=largest[:3],
+    # the order of the options depends on the filters above; without a key a new order would
+    # reset the choice
+    key=f"discipline_trend_clubs_{term}",
+)
+trend = monthly.filter(pl.col("club").is_in(picked))
+st.caption(
+    "Domyślnie trzy największe kluby. Miesiące z mniej niż 100 głosami klubu są pominięte; "
+    "w małym klubie kilka głosów wyraźnie zmienia udział."
+)
+if not largest:
+    st.info("Za mało danych.")
+elif trend.is_empty():
+    st.info("Wybierz kluby do porównania.")
+else:
+    base = alt.Chart(trend).encode(
         x=alt.X("month:T", title=None, axis=alt.Axis(format="%m.%Y")),
         y=alt.Y("rebel_share:Q", title="Głosy wbrew linii", axis=alt.Axis(format="%")),
         color=alt.Color(
-            "club:N", scale=club_scale(monthly["club"].unique()), title="Klub"
+            "club:N", scale=club_scale(trend["club"].unique()), title="Klub"
         ),
         tooltip=[
             alt.Tooltip("club:N", title="Klub"),
             alt.Tooltip("month:T", title="Miesiąc", format="%m.%Y"),
             alt.Tooltip("rebel_share:Q", title="Wbrew linii", format=".2%"),
             alt.Tooltip("rebel_votes:Q", title="Głosy wbrew", format=",d"),
+            alt.Tooltip("votes:Q", title="Głosy oddane", format=",d"),
         ],
     )
-    show(
-        (
-            base.mark_line(strokeWidth=2) + base.mark_point(size=40, filled=True)
-        ).properties(height=300)
+    points = base.mark_point(size=60, filled=True).encode(
+        shape=alt.Shape(
+            "club:N", scale=club_shapes(trend["club"].unique()), title="Klub"
+        )
     )
-    data_view(
-        monthly.pivot(on="club", index="month", values="rebel_share").sort("month")
-    )
+    show((base.mark_line(strokeWidth=2) + points).properties(height=420))
+    data_view(trend.pivot(on="club", index="month", values="rebel_share").sort("month"))
 
 st.subheader("Posłowie")
 deputies = query(
