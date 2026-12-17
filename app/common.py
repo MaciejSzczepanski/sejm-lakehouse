@@ -1,8 +1,8 @@
 """Shared pieces of the Streamlit app: the lake connection, cached queries, club colours and
 the filters every page reuses.
 
-The app reads only the `marts` schema (plus `staging.stg_sejm__deputies` for names and
-`seeds.terms`), through a READ_ONLY attach of the lake, so it can never write to it.
+The app reads only the `marts` schema (plus `seeds`), through a READ_ONLY attach of the lake,
+so it can never write to it.
 """
 
 from collections.abc import Sequence

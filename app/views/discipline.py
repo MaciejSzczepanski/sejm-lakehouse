@@ -19,18 +19,20 @@ term = term_filter()
 
 st.title("Dyscyplina klubowa")
 st.caption(
-    "Głosy posłów wbrew linii własnego klubu (`obt_sejm__deputy_party_discipline`, wiersze, "
-    "w których klub posła to klub porównywany). Liczą się tylko głosy oddane (bez nieobecności) "
-    "w głosowaniach, w których klub miał linię; głos „wbrew” to inna opcja niż linia. "
+    "Głosy posłów wbrew linii własnego klubu (`agg_sejm__deputy_daily_discipline`). Liczą się "
+    "tylko głosy oddane (bez nieobecności) w głosowaniach, w których klub miał linię; głos "
+    "„wbrew” to inna opcja niż linia. Klub po zmianie nazwy to nadal jeden klub. "
     "Niezrzeszeni (`niez.`) nie są klubem i nie mają linii, więc ich tu nie ma."
 )
 
 f1, f2 = st.columns([2, 3])
 stem, suffix = line_kind_filter(f1)
 line = f"voting_line_{stem}{suffix}"
+votes_col = f"votes_line_{stem}{suffix}_count"
+rebel_col = f"rebel_votes_line_{stem}{suffix}_count"
 
 bounds = query(
-    "select min(voted_date), max(voted_date) from marts.obt_sejm__deputy_party_discipline where term = $1",
+    "select min(voted_date), max(voted_date) from marts.agg_sejm__deputy_daily_discipline where term = $1",
     [term],
 ).row(0)
 if bounds[0] is None:
@@ -40,19 +42,16 @@ date_from, date_to = f2.slider(
     "Okres", min_value=bounds[0], max_value=bounds[1], value=bounds, format="MM.YYYY"
 )
 
-# Shared predicates: own club, the club had a line, the deputy voted.
+# Shared source: the days on which the deputy cast a vote and the club had a line.
 BASE = f"""
-    from marts.obt_sejm__deputy_party_discipline
-    where term = $1 and deputy_club = voting_club and deputy_club <> 'niez.'
-      and voted_date between $2 and $3
-      and {line} not in ('no_line', 'ABSENT') and vote <> 'ABSENT'
+    from marts.agg_sejm__deputy_daily_discipline
+    where term = $1 and voted_date between $2 and $3 and {votes_col} > 0
 """
-REBEL = f"vote <> {line}"
 params = [term, date_from, date_to]
 
 by_club = query(
     f"""
-    select deputy_club as club, count(*) as votes, count(*) filter (where {REBEL}) as rebel_votes,
+    select club_id as club, sum({votes_col}) as votes, sum({rebel_col}) as rebel_votes,
            count(distinct deputy_id) as deputies
     {BASE}
     group by all
@@ -111,11 +110,11 @@ st.subheader("W czasie")
 monthly = (
     query(
         f"""
-    select date_trunc('month', voted_date)::date as month, deputy_club as club,
-           count(*) as votes, count(*) filter (where {REBEL}) as rebel_votes
+    select date_trunc('month', voted_date)::date as month, club_id as club,
+           sum({votes_col}) as votes, sum({rebel_col}) as rebel_votes
     {BASE}
     group by all
-    having count(*) >= 500
+    having sum({votes_col}) >= 500
     order by month
     """,
         params,
@@ -150,16 +149,12 @@ if not monthly.is_empty():
 st.subheader("Posłowie")
 deputies = query(
     f"""
-    with votes as (
-        select deputy_id, count(*) as votes, count(*) filter (where {REBEL}) as rebel_votes,
-               string_agg(distinct deputy_club, ', ') as clubs
-        {BASE}
-        group by all
-    )
-    select v.deputy_id, d.first_last_name as deputy_name, v.clubs, v.votes, v.rebel_votes,
-           v.rebel_votes / v.votes as rebel_share
-    from votes v
-    left join staging.stg_sejm__deputies d on d.term = $1 and d.deputy_id = v.deputy_id
+    select deputy_id, any_value(deputy_name) as deputy_name,
+           string_agg(distinct club_id, ', ') as clubs,
+           sum({votes_col}) as votes, sum({rebel_col}) as rebel_votes,
+           sum({rebel_col}) / sum({votes_col}) as rebel_share
+    {BASE}
+    group by deputy_id
     order by rebel_votes desc
     """,
     params,
@@ -200,7 +195,10 @@ votes = query(
     f"""
     select voted_at, sitting_number, voting_number, deputy_club as club, vote, {line} as club_line,
            voting_fraction{suffix} as club_fraction, title, topic
-    {BASE} and deputy_id = $4 and {REBEL}
+    from marts.obt_sejm__deputy_party_discipline
+    where term = $1 and voted_date between $2 and $3 and deputy_id = $4
+      and deputy_club = voting_club and deputy_club <> 'niez.'
+      and {line} not in ('no_line', 'ABSENT') and vote <> 'ABSENT' and vote <> {line}
     order by voted_at desc
     """,
     [*params, deputy_id],
@@ -213,7 +211,9 @@ st.dataframe(
         "voted_at": st.column_config.DatetimeColumn("Kiedy", format="DD.MM.YYYY HH:mm"),
         "sitting_number": "Pos.",
         "voting_number": "Nr",
-        "club": "Klub",
+        "club": st.column_config.TextColumn(
+            "Klub", help="Pod nazwą z dnia głosowania."
+        ),
         "vote": "Głos posła",
         "club_line": "Linia klubu",
         "club_fraction": st.column_config.NumberColumn(

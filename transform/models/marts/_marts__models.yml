@@ -244,7 +244,9 @@ models:
       Grain: (term, sitting_number, voting_number, deputy_id, voting_club); PK deputy_voting_club_key.
       Votes of deputies against the lines of the clubs, one row per (voting, deputy, club):
       each deputy's vote is compared with the line of every club in the voting, the deputy's
-      own club included (deputy_club = voting_club). Incremental by sitting days.
+      own club included (deputy_club = voting_club). Incremental by sitting days. Clubs go by
+      their name of the day, so a renamed club is there under each name; for discipline over
+      time take agg_sejm__deputy_daily_discipline.
     columns:
       - name: deputy_voting_club_key
         description: Surrogate PK of the row, for the unique test.
@@ -253,7 +255,7 @@ models:
         description: The deputy's number in the term (API MP id).
         data_tests: [not_null]
       - name: deputy_club
-        description: The deputy's club as recorded in the voting.
+        description: The deputy's club as recorded in the voting - its name of the day.
       - name: vote
         description: >
           The deputy's vote: YES / NO / ABSTAIN / ABSENT; for ON_LIST votings the
@@ -333,6 +335,81 @@ models:
           delete+insert unique_key) - use term, sitting_number and voted_date to analyse.
       - name: loaded_at
         description: Incremental bookkeeping only - when the sitting day's votes were loaded.
+
+  - name: agg_sejm__deputy_daily_discipline
+    description: >
+      Grain: (term, deputy_id, club_id, voted_date); PK deputy_club_day_key.
+      Votes of deputies against the line of their own club, one row per deputy, club and day
+      with votings. For each kind of line (fct_sejm__club_voting_lines): the votes the deputy
+      cast in votings where the club had one and those against it. Absences and the deputies
+      outside any club (niez.) are left out. Counts sum further to a deputy, a club, a month
+      or the term; compute the share from the sums.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: >
+              rebel_votes_line_majority_count <= votes_line_majority_count
+              AND rebel_votes_line_majority_wo_absent_count <= votes_line_majority_wo_absent_count
+              AND rebel_votes_line_most_votes_count <= votes_line_most_votes_count
+              AND rebel_votes_line_most_votes_wo_absent_count <= votes_line_most_votes_wo_absent_count
+    columns:
+      - name: deputy_club_day_key
+        description: Surrogate PK of the row (deputy, club, day), for the unique test.
+        data_tests: [unique, not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+        data_tests: [not_null]
+      - name: deputy_id
+        description: The deputy's number in the term (API MP id).
+        data_tests: [not_null]
+      - name: club_id
+        description: >
+          The deputy's club in the votings, by its id over time (dim_sejm__clubs.club_id); a
+          renamed club is one club.
+        data_tests: [not_null]
+      - name: voted_date
+        description: Day of the votings.
+        data_tests: [not_null]
+      - name: voting_year
+        description: Year of voted_date.
+      - name: voting_month
+        description: Month of voted_date, 1-12.
+      - name: voting_day_of_month
+        description: Day of the month of voted_date.
+      - name: voting_day_of_week
+        description: Day of the week of voted_date, 0 = Sunday.
+      - name: voting_day_name
+        description: English name of the day of the week of voted_date, e.g. Monday.
+      - name: deputy_name
+        description: First and last name of the deputy (dim_sejm__deputies).
+      - name: deputy_name_sortable
+        description: The same name, last name first.
+      - name: club_name
+        description: Full name of club_id; NULL for clubs the API no longer lists.
+      - name: votes_line_majority_count
+        description: Votes the deputy cast in votings where the club had a voting_line_majority.
+        data_tests: [not_null]
+      - name: rebel_votes_line_majority_count
+        description: Those of them that differed from it.
+        data_tests: [not_null]
+      - name: votes_line_majority_wo_absent_count
+        description: Votes the deputy cast in votings where the club had a voting_line_majority_wo_absent.
+        data_tests: [not_null]
+      - name: rebel_votes_line_majority_wo_absent_count
+        description: Those of them that differed from it.
+        data_tests: [not_null]
+      - name: votes_line_most_votes_count
+        description: Votes the deputy cast in votings where the club had a voting_line_most_votes.
+        data_tests: [not_null]
+      - name: rebel_votes_line_most_votes_count
+        description: Those of them that differed from it.
+        data_tests: [not_null]
+      - name: votes_line_most_votes_wo_absent_count
+        description: Votes the deputy cast in votings where the club had a voting_line_most_votes_wo_absent.
+        data_tests: [not_null]
+      - name: rebel_votes_line_most_votes_wo_absent_count
+        description: Those of them that differed from it.
+        data_tests: [not_null]
 
   - name: obt_sejm__club_voting_comparison
     description: >
