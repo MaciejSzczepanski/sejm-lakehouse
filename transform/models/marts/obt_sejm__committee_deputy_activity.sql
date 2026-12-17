@@ -10,6 +10,10 @@
 --   deputy totals                        is_deputy_meeting_row
 --   deputy totals, own committees only   is_deputy_meeting_row AND is_committee_member
 --   deputy activity rate in a committee  avg(has_spoken::int) WHERE is_committee_member
+--   without chairing the meeting         NOT has_spoken
+--                                        OR utterances_count > presiding_utterances_count
+--                                        (drops meetings where the deputy only chaired), and
+--                                        utterances_count - presiding_utterances_count
 --
 -- Deputy attributes are as they stand now (dim_sejm__deputies, the latest snapshot), except
 -- the *_at_meeting ones: the club is the fact's, of the meeting date. The meeting's columns
@@ -78,6 +82,8 @@ SELECT  -- noqa: ST06
     a.utterances_count,
     a.chars_count,
     a.presiding_utterances_count,
+    a.substantive_utterances_count,
+    a.substantive_min_tokens,
 
     -- for aggregation: de-duplication and attribution across a joint meeting's committees
     a.is_deputy_meeting_row,

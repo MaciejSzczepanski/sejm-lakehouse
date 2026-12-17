@@ -18,6 +18,11 @@
 --   member_of_joint_committee - not a member of this one, but of another committee of the
 --                               (joint) meeting: belongs to that committee's figures
 --   outside                   - member of none of the meeting's committees
+--
+-- substantive_utterances_count guesses by length which turns are more than a nod, a squabble or
+-- an aside: var substantive_min_tokens words or more, presiding left out. It undercounts the
+-- investigative committees, where a witness is asked in short questions, and takes a long
+-- political polemic for a substantive turn.
 WITH meetings AS (
     SELECT
         transcript_key,
@@ -58,6 +63,11 @@ speeches AS (
         count(*) AS utterances_count,
         sum(char_count) AS chars_count,
         count(*) FILTER (WHERE is_presiding) AS presiding_utterances_count,
+        count(*) FILTER (
+            WHERE
+            NOT is_presiding
+            AND utterance_tokens_count >= {{ var('substantive_min_tokens') }}
+        ) AS substantive_utterances_count,
         bool_or(labelled_outside_committee) AS labelled_outside_committee
     FROM {{ ref('int_sejm__committee_utterances_enriched') }}
     WHERE deputy_key IS NOT NULL
@@ -114,6 +124,7 @@ flagged AS (
         coalesce(s.utterances_count, 0) AS utterances_count,
         coalesce(s.chars_count, 0) AS chars_count,
         coalesce(s.presiding_utterances_count, 0) AS presiding_utterances_count,
+        coalesce(s.substantive_utterances_count, 0) AS substantive_utterances_count,
         m.deputy_key IS NOT NULL AS is_committee_member
     FROM spine AS sp
     INNER JOIN meeting_committees AS mc
@@ -177,7 +188,9 @@ SELECT
     utterances_count,
     chars_count,
     presiding_utterances_count,
+    substantive_utterances_count,
     labelled_outside_committee,
+    {{ var('substantive_min_tokens') }} AS substantive_min_tokens,
     CASE
         WHEN is_committee_member THEN 'member'
         WHEN member_of_meeting_committees_count > 0 THEN 'member_of_joint_committee'

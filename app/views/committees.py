@@ -113,22 +113,47 @@ st.dataframe(
 )
 
 st.subheader("Aktywność posłów w komisjach")
+min_tokens = query(
+    "select max(substantive_min_tokens) from marts.obt_sejm__committee_deputy_activity"
+).item()
 st.caption(
     "Każde posiedzenie komisji, w której poseł był członkiem w dniu posiedzenia, liczy się raz "
-    "(posiedzenie wspólne kilku jego komisji też raz). „Zabrał głos” - przynajmniej jedna tura."
+    "(posiedzenie wspólne kilku jego komisji też raz). „Zabrał głos” - przynajmniej jedna tura. "
+    f"Wypowiedź potencjalnie merytoryczna to tura od {min_tokens} słów, wygłoszona nie w roli "
+    "prowadzącego. Długość tylko odsiewa przytaknięcia, wtrącenia i krótkie spory: długa "
+    "polemika też się liczy, a komisje śledcze wypadają nisko, bo świadków pyta się krótko."
 )
+skip_presiding = st.toggle(
+    "Bez prowadzenia obrad",
+    value=True,
+    help=(
+        "Pomija tury wygłoszone w roli prowadzącego posiedzenie oraz posiedzenia, na których "
+        "poseł mówił tylko w tej roli. Wypowiedzi merytoryczne nigdy nie obejmują prowadzenia."
+    ),
+)
+if skip_presiding:
+    # meetings only chaired leave the denominator too, or their chairs would look silent
+    presiding_filter = (
+        "and (not has_spoken or utterances_count > presiding_utterances_count)"
+    )
+    utterances = "utterances_count - presiding_utterances_count"
+else:
+    presiding_filter = ""
+    utterances = "utterances_count"
 deputies = (
     query(
         f"""
     select deputy_id, any_value(deputy_name) as deputy_name,
            string_agg(distinct club_id_at_meeting, ', ') as clubs,
+           sum(substantive_utterances_count) as substantive_utterances,
+           count(*) filter (where substantive_utterances_count > 0) as substantive_meetings,
            count(*) filter (where participation_type <> 'outside') as member_meetings,
            count(*) filter (where participation_type <> 'outside' and has_spoken) as spoken_meetings,
            count(*) filter (where participation_type = 'outside' and has_spoken) as spoken_outside,
-           sum(utterances_count) as utterances,
+           sum({utterances}) as utterances,
            sum(presiding_utterances_count) as presiding_utterances
     from marts.obt_sejm__committee_deputy_activity
-    where term = $1 and is_deputy_meeting_row {sub_filter}
+    where term = $1 and is_deputy_meeting_row {sub_filter} {presiding_filter}
     group by deputy_id
     """,
         [term],
@@ -136,7 +161,7 @@ deputies = (
     .with_columns(
         (pl.col("spoken_meetings") / pl.col("member_meetings")).alias("spoken_share")
     )
-    .sort("utterances", descending=True)
+    .sort("substantive_utterances", "substantive_meetings", descending=True)
 )
 
 if not deputies.is_empty():
@@ -162,13 +187,23 @@ st.dataframe(
         "deputy_id": None,
         "deputy_name": "Poseł",
         "clubs": "Klub(y)",
+        "substantive_utterances": st.column_config.NumberColumn(
+            "Merytoryczne wypowiedzi",
+            help=f"Tury od {min_tokens} słów, bez prowadzenia obrad.",
+        ),
+        "substantive_meetings": st.column_config.NumberColumn(
+            "Posiedzenia z merytoryczną",
+            help="Posiedzenia z przynajmniej jedną taką wypowiedzią, także poza własnymi komisjami.",
+        ),
         "member_meetings": st.column_config.NumberColumn("Posiedzenia jego komisji"),
         "spoken_meetings": st.column_config.NumberColumn("Zabrał głos"),
         "spoken_outside": st.column_config.NumberColumn(
             "Głos w komisjach spoza składu"
         ),
         "utterances": st.column_config.NumberColumn("Tury wypowiedzi"),
-        "presiding_utterances": st.column_config.NumberColumn("W tym prowadząc"),
+        "presiding_utterances": None
+        if skip_presiding
+        else st.column_config.NumberColumn("W tym prowadząc"),
         "spoken_share": st.column_config.ProgressColumn(
             "Odsetek z zabraniem głosu", format="percent", min_value=0.0, max_value=1.0
         ),

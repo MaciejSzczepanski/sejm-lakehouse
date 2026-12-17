@@ -568,6 +568,14 @@ models:
           row).
       - name: presiding_utterances_count
         description: Of utterances_count, the turns as the one chairing the meeting.
+      - name: substantive_utterances_count
+        description: >
+          Of utterances_count, the potentially substantive turns: substantive_min_tokens words
+          or longer and not as the one chairing. A guess by length, see the model header.
+        data_tests: [not_null]
+      - name: substantive_min_tokens
+        description: >
+          Threshold of substantive_utterances_count in words (dbt var substantive_min_tokens).
       - name: labelled_outside_committee
         description: The record labelled the deputy "spoza składu"; NULL when they didn't speak.
       - name: is_deputy_meeting_row

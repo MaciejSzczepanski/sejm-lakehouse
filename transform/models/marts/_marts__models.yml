@@ -126,6 +126,14 @@ models:
         description: Characters of those turns.
       - name: presiding_utterances_count
         description: Of those turns, the ones as the person chairing the meeting.
+      - name: substantive_utterances_count
+        description: >
+          Of those turns, the potentially substantive ones: substantive_min_tokens words or
+          longer and not as the person chairing. A guess by length: it undercounts the
+          investigative committees (short questions to witnesses) and counts long polemics.
+      - name: substantive_min_tokens
+        description: >
+          Threshold of substantive_utterances_count in words (dbt var substantive_min_tokens).
       - name: is_deputy_meeting_row
         description: One row per (meeting, deputy); filter on it for deputy-level totals.
         data_tests: [not_null]
