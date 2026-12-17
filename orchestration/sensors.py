@@ -80,6 +80,7 @@ def voting_days_to_load(
     run_status=dg.DagsterRunStatus.SUCCESS,
     monitored_jobs=[sittings_job],
     request_jobs=[statements_job, votings_job],
+    minimum_interval_seconds=3600 * 24,
 )
 def missing_sitting_days_sensor(
     context: dg.RunStatusSensorContext, lake: DuckLakeResource
