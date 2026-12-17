@@ -97,6 +97,7 @@ def test_interpellation_with_a_newer_repeat_is_fetched(
     )
     df = fetch_inquiry_term(client, "interpellations", 10, last_modified=STORED)
 
+    assert df is not None
     assert sorted(df["num"]) == [1, 4]
     assert all(
         "modifiedSince" not in params
@@ -113,7 +114,23 @@ def test_interpellation_with_a_newer_repeat_is_fetched(
 def test_first_load_takes_every_interpellation(api: FakeApi, client: SejmApiClient):
     queue_listing(api, "interpellations", item(1, BEFORE), item(2, AFTER))
     df = fetch_inquiry_term(client, "interpellations", 10, fetch_text=False)
+    assert df is not None
     assert sorted(df["num"]) == [1, 2]
+
+
+def test_progress_is_reported_at_the_step_and_the_end(
+    api: FakeApi, client: SejmApiClient
+):
+    queue_listing(api, "interpellations", *(item(num, AFTER) for num in range(1, 4)))
+    progress: list[tuple[int, int]] = []
+    fetch_inquiry_term(
+        client,
+        "interpellations",
+        10,
+        progress_every=2,
+        on_progress=lambda done, total: progress.append((done, total)),
+    )
+    assert progress == [(2, 3), (3, 3)]
 
 
 def test_written_questions_are_filtered_by_the_api(api: FakeApi, client: SejmApiClient):

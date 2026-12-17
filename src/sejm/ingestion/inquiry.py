@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -190,30 +191,35 @@ def fetch_inquiry_term(
     term: int,
     last_modified: datetime | None = None,
     fetch_text: bool = True,
+    progress_every: int = 100,
+    on_progress: Callable[[int, int], None] | None = None,
 ):
     """Fetch inquiries for given term and kind. `last_modified` is the newest lastModified
     already stored (None when nothing is), so only items modified after it are returned and
-    have their text fetched."""
+    have their text fetched. `on_progress` gets (fetched, total) of the texts every
+    `progress_every` of them and after the last one."""
     table = INQUIRY_TABLES[kind]
     listing = fetch_modified_inquiries(client, kind, term, last_modified)
     if listing.is_empty():
         return
     # once downloaded inquiry text doesn't change
     if fetch_text:
-        bodies = pl.DataFrame(
-            [
-                {
-                    "num": num,
-                    "body": fetch_inquiry_text(client, f"{kind}/{num}/body", term=term),
-                }
-                for num in listing.explode("links", empty_as_null=True)
-                .unnest("links")
-                .filter(pl.col("rel") == "body")["num"]
-                .unique()
-                .to_list()
-            ],
-            schema={"num": pl.Int64, "body": pl.String},
+        nums = (
+            listing.explode("links", empty_as_null=True)
+            .unnest("links")
+            .filter(pl.col("rel") == "body")["num"]
+            .unique()
+            .to_list()
         )
+        texts = []
+        for done, num in enumerate(nums, start=1):
+            body = fetch_inquiry_text(client, f"{kind}/{num}/body", term=term)
+            texts.append({"num": num, "body": body})
+            if on_progress is not None and (
+                done % progress_every == 0 or done == len(nums)
+            ):
+                on_progress(done, len(nums))
+        bodies = pl.DataFrame(texts, schema={"num": pl.Int64, "body": pl.String})
         listing = listing.drop("body").join(bodies, how="left", on="num")
 
     listing = listing.with_columns(

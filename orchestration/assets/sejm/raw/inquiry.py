@@ -51,6 +51,9 @@ def interpellations(
         "interpellations",
         term=term,
         last_modified=_max_last_modified(lake, "interpellations", term),
+        on_progress=lambda done, total: context.log.info(
+            f"Fetched {done}/{total} interpellations"
+        ),
     )
 
 
@@ -79,4 +82,7 @@ def written_questions(
         "writtenQuestions",
         term=term,
         last_modified=_max_last_modified(lake, "writtenQuestions", term),
+        on_progress=lambda done, total: context.log.info(
+            f"Fetched {done}/{total} written questions"
+        ),
     )
