@@ -11,6 +11,11 @@
 -- the end of its way: the Senate and the President come after. current_stage and outcome are
 -- therefore worked out from the milestones (see with_stage).
 --
+-- A frozen bill (is_frozen, zamrażarka) has a print, waits before II reading, and the Sejm has
+-- done nothing with it for var frozen_after_days or longer. What counts as work:
+-- int_sejm__process_work_days. days_since_last_activity also counts the government's position
+-- and misses the committee sittings.
+--
 -- Keys: rapporteur_deputy_key and rapporteur_club_key (the rapporteur's club on the report
 -- date), third_reading_voting_key / veto_consideration_voting_key (dim_sejm__votings).
 WITH bills AS (
@@ -156,6 +161,55 @@ votings AS (
     FROM {{ ref('stg_sejm__votings') }}
 ),
 
+-- the days the Sejm worked on the bill, from its receipt on
+bill_work AS (
+    SELECT
+        bill_key,
+        receipt_date AS work_date,
+        'Projekt wpłynął do Sejmu' AS work_type,
+        -1 AS stage_order
+    FROM bills
+    UNION ALL
+    SELECT
+        b.bill_key,
+        w.work_date,
+        w.work_type,
+        w.stage_order
+    FROM bills AS b
+    INNER JOIN {{ ref('int_sejm__process_work_days') }} AS w
+        ON b.term = w.term AND b.print_number = w.process_number
+    WHERE w.work_date >= b.receipt_date
+),
+
+bill_work_gaps AS (
+    SELECT
+        *,
+        lead(work_date) OVER (PARTITION BY bill_key ORDER BY work_date, stage_order)
+            AS next_work_date
+    FROM bill_work
+),
+
+-- longest_finished_gap: the break still lasting is added in with_freeze
+work_summary AS (
+    SELECT
+        g.bill_key,
+        max(g.work_date) AS last_sejm_work_date,
+        last(g.work_type ORDER BY g.work_date, g.stage_order) AS last_sejm_work_type,
+        max(date_diff('day', g.work_date, g.next_work_date))
+        FILTER (
+            WHERE g.work_date
+            < coalesce(m.second_reading_date, m.third_reading_date, DATE '9999-12-31')
+        ) AS longest_finished_gap
+    FROM bill_work_gaps AS g
+    INNER JOIN bills AS b
+        ON g.bill_key = b.bill_key
+    LEFT JOIN processes AS p
+        ON b.term = p.term AND b.print_number = p.process_number
+    LEFT JOIN milestones AS m
+        ON p.process_key = m.process_key
+    GROUP BY g.bill_key
+),
+
 -- how each club voted, by the majority of its deputies present
 club_lines AS (
     SELECT
@@ -239,6 +293,9 @@ joined AS (
         sp.opposition_signatories_count,
         sp.sponsor_club_mix,
         sp.sponsor_side,
+        ws.last_sejm_work_date,
+        ws.last_sejm_work_type,
+        ws.longest_finished_gap,
         cr.report.rapporteur_deputy_key,
         cr.report.rapporteur_name,
         cr.report.proposal AS committee_proposal,
@@ -271,6 +328,8 @@ joined AS (
         ON m.third_reading_voting_key = cl.voting_key
     LEFT JOIN sponsors AS sp
         ON b.term = sp.term AND b.applicant_type = 'DEPUTIES' AND b.print_number = sp.print_number
+    LEFT JOIN work_summary AS ws
+        ON b.bill_key = ws.bill_key
 ),
 
 -- the farthest step reached, checked from the end of the way back; the outcome of a closed
@@ -291,6 +350,7 @@ with_stage AS (
             WHEN senate_position_date IS NOT NULL THEN 'after_senate_position'
             WHEN third_reading_date IS NOT NULL THEN 'at_senate'
             WHEN second_reading_date IS NOT NULL THEN 'second_reading'
+            WHEN committee_report_date IS NOT NULL THEN 'awaiting_second_reading'
             WHEN first_reading_date IS NOT NULL THEN 'in_committee'
             WHEN first_reading_referral_date IS NOT NULL THEN 'awaiting_first_reading'
             WHEN print_number IS NOT NULL THEN 'awaiting_referral'
@@ -347,13 +407,47 @@ with_measures AS (
             WHEN outcome IS NULL
                 THEN date_diff('day', greatest(receipt_date, last_activity_date), current_date)
         END AS days_since_last_activity,
+        CASE
+            WHEN outcome IS NULL THEN date_diff('day', last_sejm_work_date, current_date)
+        END AS days_without_sejm_work,
         senate_position LIKE 'wniósł poprawk%' AS has_senate_amendments,
         CASE
             WHEN applicant_type = 'DEPUTIES'
                 THEN 'deputies_' || coalesce(sponsor_side, 'unknown')
             ELSE lower(applicant_type)
-        END AS initiator
+        END AS initiator,
+        {{ var('frozen_after_days') }} AS frozen_after_days
     FROM with_end
+),
+
+-- NULL without a print: nothing can be done with the bill yet. was_ever_frozen is NULL also
+-- for a bill too young to have been frozen, so its average is a share of those that could be.
+with_freeze AS (
+    SELECT
+        *,
+        CASE
+            WHEN coalesce(second_reading_date, third_reading_date) IS NULL
+                THEN greatest(longest_finished_gap, days_without_sejm_work)
+            ELSE longest_finished_gap
+        END AS longest_days_without_sejm_work,
+        CASE
+            WHEN print_number IS NOT NULL
+                THEN
+                    current_stage IN (
+                        'awaiting_referral',
+                        'awaiting_first_reading',
+                        'in_committee',
+                        'awaiting_second_reading'
+                    )
+                    AND days_without_sejm_work >= frozen_after_days
+        END AS is_frozen,
+        CASE
+            WHEN
+                print_number IS NOT NULL
+                AND date_diff('day', receipt_date, current_date) >= frozen_after_days
+                THEN coalesce(longest_days_without_sejm_work >= frozen_after_days, FALSE)
+        END AS was_ever_frozen
+    FROM with_measures
 )
 
 SELECT
@@ -423,6 +517,15 @@ SELECT
     days_total,
     days_since_last_activity,
 
+    -- the freezer
+    last_sejm_work_date,
+    last_sejm_work_type,
+    days_without_sejm_work,
+    longest_days_without_sejm_work,
+    is_frozen,
+    was_ever_frozen,
+    frozen_after_days,
+
     -- deputies' bills: who signed (cover letter of the print)
     sponsor_parse_status,
     signatories_count,
@@ -465,4 +568,4 @@ SELECT
     senate_position,
     has_senate_amendments,
     veto_consideration_voting_key
-FROM with_measures
+FROM with_freeze

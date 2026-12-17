@@ -2,22 +2,26 @@ import altair as alt
 import polars as pl
 import streamlit as st
 from common import (
+    AXIS_ROOM,
     LEGEND_TOP_ROOM,
     data_view,
     fmt_int,
+    ink_color,
     legend_top,
     query,
     rows_height,
     series_color,
     show,
+    side_scale,
     term_filter,
 )
 
 STAGES = {
     "awaiting_print": "czeka na druk",
-    "awaiting_referral": "czeka na skierowanie (zamrażarka)",
+    "awaiting_referral": "czeka na skierowanie",
     "awaiting_first_reading": "czeka na I czytanie",
     "in_committee": "w komisji",
+    "awaiting_second_reading": "po sprawozdaniu komisji, czeka na II czytanie",
     "second_reading": "II czytanie",
     "at_senate": "w Senacie",
     "after_senate_position": "po stanowisku Senatu",
@@ -49,6 +53,19 @@ OUTCOMES = {
     "veto_upheld": "weto utrzymane",
     "withdrawn": "wycofana",
     "not_proceeded": "nie procedowana",
+}
+# Where a bill can freeze: the stages before II reading, one panel of the chart each, with
+# the short name of its median in the table.
+FREEZER_PANELS = {
+    "Czeka na I czytanie": ["awaiting_referral", "awaiting_first_reading"],
+    "W komisjach": ["in_committee"],
+    "Po sprawozdaniu, czeka na II czytanie": ["awaiting_second_reading"],
+}
+PANEL_MEDIANS = ["I czyt.", "komisje", "II czyt."]
+SIDES = {
+    "deputies_coalition": "koalicja",
+    "deputies_opposition": "opozycja",
+    "deputies_mixed": "mieszane",
 }
 # Categorical slots, fixed per outcome (reference palette order).
 OUTCOME_COLORS = ["#008a17", "#257de0", "#ec4647", "#6a4ce2", "#f2a600", "#9c9c9c"]
@@ -329,36 +346,311 @@ if not lines.is_empty():
     )
     data_view(lines.pivot(on="line", index="club", values="bills").fill_null(0))
 
-st.subheader("Zamrażarka: projekty w toku bez ruchu")
-bills = bills.with_columns(pl.col("print_number").fill_null("–"))
-frozen = bills.filter(pl.col("is_open")).sort(
-    "days_since_last_activity", descending=True, nulls_last=True
+st.subheader("Zamrażarka: projekty, nad którymi Sejm nie pracuje")
+frozen_after = bills["frozen_after_days"][0]
+st.caption(
+    f"Projekt mrożony ma numer druku, nie doszedł do II czytania, a Sejm od co najmniej "
+    f"{frozen_after} dni nic z nim nie zrobił. Za pracę Sejmu liczą się skierowania, czytania, "
+    "głosowania, sprawozdania, posiedzenia komisji z tym drukiem w porządku obrad i opinie "
+    "samorządów. Stanowisko rządu się nie liczy. "
+    f"Próg {frozen_after} dni, czyli około pół roku, to arbitralny wybór."
 )
-st.dataframe(
-    frozen.select(
+
+waiting = bills.filter(pl.col("is_open")).with_columns(
+    pl.col("current_stage")
+    .replace_strict(
+        {stage: panel for panel, stages in FREEZER_PANELS.items() for stage in stages},
+        default=None,
+    )
+    .alias("panel")
+)
+# A term without a coalition in the seed has no sides, so none of its bills is here.
+sponsored = bills.filter(
+    pl.col("initiator").is_in(list(SIDES)) & pl.col("print_number").is_not_null()
+).with_columns(
+    pl.col("initiator").replace_strict(SIDES, default=None).alias("side"),
+    # A bill of both sides belongs to no club, so "mieszane" is the same in both groupings.
+    pl.when(pl.col("initiator") == "deputies_mixed")
+    .then(pl.lit("mieszane"))
+    .otherwise(pl.col("sponsor_main_club_id").fill_null("remis klubów"))
+    .alias("club"),
+)
+
+if sponsored.is_empty():
+    st.info(
+        "Podział na koalicję, opozycję i kluby dotyczy tylko projektów poselskich z drukiem, "
+        "a w wybranych danych takich nie ma."
+    )
+else:
+    by_club = (
+        st.radio("Grupuj według", ["Koalicja / opozycja", "Klub"], horizontal=True)
+        == "Klub"
+    )
+    group = "club" if by_club else "side"
+    coalition = query(
+        "select distinct club_id from seeds.coalition_clubs where term = $1", [term]
+    )["club_id"].to_list()
+    sponsored = sponsored.join(
+        waiting.select("bill_key", "panel"), on="bill_key", how="left"
+    )
+    summary = (
+        sponsored.group_by(group)
+        .agg(
+            pl.len().alias("bills"),
+            pl.col("panel").count().alias("waiting"),
+            pl.col("is_frozen").sum().alias("frozen"),
+            pl.col("is_frozen").mean().round(2).alias("frozen_pct"),
+            (pl.col("was_ever_frozen") & ~pl.col("is_frozen")).sum().alias("unfrozen"),
+            pl.col("was_ever_frozen").count().alias("old_enough"),
+            pl.col("was_ever_frozen").mean().round(2).alias("ever_frozen_pct"),
+            *[
+                pl.col("days_without_sejm_work")
+                .filter(pl.col("panel") == panel)
+                .median()
+                .alias(panel)
+                for panel in FREEZER_PANELS
+            ],
+        )
+        # Coalition first; the sides in their fixed order, the clubs by the number of bills.
+        .sort(
+            pl.col(group).is_in(["koalicja", *coalition]).not_(),
+            pl.col(group) == "mieszane",
+            -pl.col("bills").cast(pl.Int64),
+            group,
+        )
+    )
+    st.dataframe(
+        summary,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            group: "Klub" if by_club else "Wnioskodawcy",
+            "bills": st.column_config.NumberColumn(
+                "Projekty", help="Projekty poselskie z numerem druku."
+            ),
+            "waiting": st.column_config.NumberColumn(
+                "Stoją", help="W toku, przed II czytaniem."
+            ),
+            "frozen": st.column_config.NumberColumn(
+                "Mrożone teraz",
+                help=f"Sejm nie pracuje nad nimi od co najmniej {frozen_after} dni.",
+            ),
+            "frozen_pct": st.column_config.NumberColumn(
+                "Teraz, %", format="percent", help="Mrożone teraz / wszystkie projekty."
+            ),
+            "unfrozen": st.column_config.NumberColumn(
+                "Wcześniej",
+                help=(
+                    f"Miały przed II czytaniem przerwę co najmniej {frozen_after} dni, ale już "
+                    "się skończyła: Sejm wrócił do projektu albo projekt wycofano."
+                ),
+            ),
+            "old_enough": st.column_config.NumberColumn(
+                f"Mają {frozen_after} dni",
+                help=(
+                    f"Wpłynęły co najmniej {frozen_after} dni temu. Młodszy projekt nie mógł "
+                    "jeszcze zostać zamrożony."
+                ),
+            ),
+            "ever_frozen_pct": st.column_config.NumberColumn(
+                "Choć raz, %",
+                format="percent",
+                help=(
+                    "Mrożone choć raz: (mrożone teraz + wcześniej) / projekty, które mają co "
+                    f"najmniej {frozen_after} dni."
+                ),
+            ),
+            **{
+                panel: st.column_config.NumberColumn(
+                    f"Mediana: {short}",
+                    format="%.0f",
+                    help=f"Dni bez pracy Sejmu, mediana projektów na etapie: {panel}.",
+                )
+                for panel, short in zip(FREEZER_PANELS, PANEL_MEDIANS, strict=True)
+            },
+        },
+    )
+
+    example = summary.filter(pl.col("old_enough") > 0).head(1).to_dicts()
+    st.caption(
+        "„Choć raz” łączy projekty mrożone teraz i te, które były mrożone wcześniej, ale Sejm do "
+        "nich wrócił. To odsetek projektów, które mają już co najmniej "
+        f"{frozen_after} dni, bo młodszy nie mógł jeszcze zostać zamrożony."
+        + "".join(
+            f" Przykład, {row[group]}: ({row['frozen']} teraz + {row['unfrozen']} wcześniej) "
+            f"/ {row['old_enough']} = {row['ever_frozen_pct']:.0%}."
+            for row in example
+        )
+    )
+
+    no_print = bills.filter(
+        pl.col("is_open")
+        & (pl.col("applicant_type") == "DEPUTIES")
+        & pl.col("print_number").is_null()
+    ).height
+    st.caption(
+        "Kropka to projekt, który nadal stoi, gruba kreska to mediana grupy, linia "
+        f"przerywana to próg {frozen_after} dni, w nawiasie liczba projektów. Projekty, które "
+        "ruszyły, znikają z wykresu, więc o traktowaniu klubów więcej mówi kolumna „Choć raz”."
+        + (
+            " Klub projektu to ten, którego posłowie złożyli najwięcej podpisów; przy równej "
+            "liczbie to „remis klubów”. „Mieszane” podpisali posłowie koalicji i opozycji."
+            if by_club
+            else ""
+        )
+        + (
+            f" Bez {fmt_int(no_print)} projektów poselskich czekających na druk: ich "
+            "wnioskodawców poznajemy dopiero z druku."
+            if no_print
+            else ""
+        )
+    )
+    dots = sponsored.filter(pl.col("panel").is_not_null()).select(
         "print_number",
         "title",
-        "initiator_label",
-        "stage_label",
-        "receipt_date",
-        "last_activity_date",
-        "days_since_last_activity",
+        "side",
         "sponsor_clubs_list",
+        "panel",
+        "days_without_sejm_work",
+        "last_sejm_work_date",
+        "last_sejm_work_type",
+        pl.col(group).alias("group"),
+    )
+    longest = max(dots["days_without_sejm_work"].to_list(), default=frozen_after)
+    days = alt.X(
+        "days_without_sejm_work:Q",
+        title="Dni bez pracy Sejmu",
+        # one scale for all panels, so that they compare
+        scale=alt.Scale(domain=[0, longest], nice=True),
+        axis=alt.Axis(tickCount=10),
+    )
+    for panel in FREEZER_PANELS:
+        points = dots.filter(pl.col("panel") == panel)
+        if points.is_empty():
+            continue
+        points = points.with_columns(
+            pl.format("{} ({})", "group", pl.len().over("group")).alias("row"),
+            # spread the dots of a row over five lanes: many bills wait the same time
+            (
+                pl.int_range(pl.len()).over("group", order_by="days_without_sejm_work")
+                % 5
+            ).alias("lane"),
+        )
+        rows = [
+            row
+            for g in summary[group]
+            for row in points.filter(pl.col("group") == g)["row"].unique()
+        ]
+        st.markdown(f"**{panel}**")
+        base = alt.Chart(points).encode(
+            y=alt.Y(
+                "row:N",
+                sort=rows,
+                title=None,
+                axis=alt.Axis(labelLimit=200, labelOverlap=False),
+            )
+        )
+        show(
+            (
+                base.mark_circle(size=70, opacity=0.75).encode(
+                    x=days,
+                    yOffset=alt.YOffset(
+                        "lane:O", scale=alt.Scale(domain=list(range(5)))
+                    ),
+                    color=alt.Color(
+                        "side:N",
+                        scale=side_scale(),
+                        # in the other view the rows name the sides
+                        legend=legend_top() if by_club else None,
+                    ),
+                    tooltip=[
+                        alt.Tooltip("print_number:N", title="Druk"),
+                        alt.Tooltip("title:N", title="Tytuł"),
+                        alt.Tooltip(
+                            "sponsor_clubs_list:N", title="Kluby wnioskodawców"
+                        ),
+                        alt.Tooltip(
+                            "days_without_sejm_work:Q", title="Dni bez pracy Sejmu"
+                        ),
+                        alt.Tooltip(
+                            "last_sejm_work_date:T",
+                            title="Ostatnia praca Sejmu",
+                            format="%d.%m.%Y",
+                        ),
+                        alt.Tooltip("last_sejm_work_type:N", title="Rodzaj"),
+                    ],
+                )
+                + base.mark_tick(color=ink_color(), thickness=3, size=34).encode(
+                    x=alt.X("median(days_without_sejm_work):Q"),
+                    tooltip=[
+                        alt.Tooltip("row:N", title="Grupa"),
+                        alt.Tooltip(
+                            "median(days_without_sejm_work):Q", title="Mediana dni"
+                        ),
+                    ],
+                )
+                + alt.Chart(pl.DataFrame({"days": [frozen_after]}))
+                .mark_rule(color=ink_color(), strokeDash=[6, 4], strokeWidth=1.5)
+                .encode(
+                    x="days:Q", tooltip=alt.Tooltip("days:Q", title="Próg mrożenia")
+                )
+            ).properties(
+                # taller rows than a bar's: each holds five lanes of dots
+                height=44 * len(rows) + AXIS_ROOM + (LEGEND_TOP_ROOM if by_club else 0)
+            )
+        )
+
+bills = bills.with_columns(pl.col("print_number").fill_null("–"))
+st.markdown("**Projekty przed II czytaniem**")
+st.dataframe(
+    waiting.filter(
+        pl.col("panel").is_not_null() | (pl.col("current_stage") == "awaiting_print")
+    )
+    .sort("days_without_sejm_work", descending=True)
+    .select(
+        pl.col("print_number").fill_null("–"),
+        "title",
+        "days_without_sejm_work",
+        "initiator_label",
+        # Who signed is known from the print; the other applicants have no clubs at all.
+        pl.when(pl.col("applicant_type") != "DEPUTIES")
+        .then(pl.lit("nie dotyczy"))
+        .when(pl.col("sponsor_clubs_count") > 0)
+        .then(pl.col("sponsor_clubs_list"))
+        .when(pl.col("initiator") == "deputies_unaffiliated")
+        .then(pl.lit("niezrzeszeni"))
+        .otherwise(pl.lit("brak danych"))
+        .alias("sponsor_clubs_list"),
+        "stage_label",
+        pl.col("is_frozen")
+        .replace_strict({True: "tak", False: "nie"}, default="bez druku")
+        .alias("is_frozen"),
+        "last_sejm_work_date",
+        "last_sejm_work_type",
+        "receipt_date",
         "committees_list",
     ),
     hide_index=True,
     width="stretch",
     column_config={
         "print_number": "Druk",
-        "title": st.column_config.TextColumn("Tytuł", width="large"),
+        "title": st.column_config.TextColumn("Tytuł", width="medium"),
         "initiator_label": "Wnioskodawca",
-        "stage_label": "Etap",
-        "receipt_date": st.column_config.DateColumn("Wpływ", format="DD.MM.YYYY"),
-        "last_activity_date": st.column_config.DateColumn(
-            "Ostatni krok", format="DD.MM.YYYY"
+        "sponsor_clubs_list": st.column_config.TextColumn(
+            "Kluby wnioskodawców",
+            help=(
+                "Brak danych: projekt poselski bez druku, podpisy poznajemy dopiero z druku. "
+                "Nie dotyczy: projektu nie złożyli posłowie."
+            ),
         ),
-        "days_since_last_activity": st.column_config.NumberColumn("Dni bez ruchu"),
-        "sponsor_clubs_list": "Kluby wnioskodawców",
+        "stage_label": "Etap",
+        "days_without_sejm_work": st.column_config.NumberColumn("Dni bez pracy"),
+        "is_frozen": "Mrożony",
+        "last_sejm_work_date": st.column_config.DateColumn(
+            "Ostatnia praca Sejmu", format="DD.MM.YYYY"
+        ),
+        "last_sejm_work_type": "Rodzaj",
+        "receipt_date": st.column_config.DateColumn("Wpływ", format="DD.MM.YYYY"),
         "committees_list": "Komisje",
     },
 )

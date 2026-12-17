@@ -1487,8 +1487,8 @@ models:
       - name: current_stage
         description: >
           The farthest step reached; for a closed bill its outcome. awaiting_print,
-          awaiting_referral (has a print, not referred to I reading: the freezer),
-          awaiting_first_reading, in_committee, second_reading, at_senate,
+          awaiting_referral (has a print, not referred to I reading), awaiting_first_reading,
+          in_committee, awaiting_second_reading (the committee reported), second_reading, at_senate,
           after_senate_position, at_president, at_tribunal, vetoed (no override vote yet),
           signed, rejected, veto_upheld, withdrawn, not_proceeded.
         data_tests:
@@ -1500,6 +1500,7 @@ models:
                   - awaiting_referral
                   - awaiting_first_reading
                   - in_committee
+                  - awaiting_second_reading
                   - second_reading
                   - at_senate
                   - after_senate_position
@@ -1521,7 +1522,7 @@ models:
         description: No outcome yet. A vetoed bill or one at the Tribunal counts as open.
         data_tests: [not_null]
       - name: as_of_date
-        description: Build date; days_since_last_activity is counted to it.
+        description: Build date; the days of open bills are counted to it.
       - name: receipt_date
         description: Day the Sejm received the bill - the start of its way.
         data_tests: [not_null]
@@ -1579,7 +1580,7 @@ models:
       - name: first_reading_referral_date
         description: Referral to I reading, in committee or at a sitting of the Sejm.
       - name: days_receipt_to_referral
-        description: Days from receipt to the referral to I reading (the freezer).
+        description: Days from receipt to the referral to I reading.
       - name: days_referral_to_first_reading
         description: Days from the referral to I reading to the reading itself.
       - name: days_in_committee
@@ -1595,7 +1596,38 @@ models:
       - name: days_total
         description: Days from receipt to lifecycle_end_date; NULL while open.
       - name: days_since_last_activity
-        description: For open bills, days from the latest stage (or receipt) to as_of_date.
+        description: >
+          For open bills, days from the latest stage (or receipt) to as_of_date. Any stage, also
+          the government's position; for the Sejm's own work see days_without_sejm_work.
+      - name: last_sejm_work_date
+        description: >
+          Latest day the Sejm worked on the bill (int_sejm__process_work_days: stages without the
+          government's position, held committee sittings with the print on the agenda); the
+          receipt day when there was none.
+        data_tests: [not_null]
+      - name: last_sejm_work_type
+        description: What it was - the stage's name or "Posiedzenie komisji".
+      - name: days_without_sejm_work
+        description: For open bills, days from last_sejm_work_date to as_of_date.
+      - name: longest_days_without_sejm_work
+        description: >
+          Longest break in the work before II reading, in days; for a bill still waiting, the
+          current break counts too.
+      - name: is_frozen
+        description: >
+          The bill is in the freezer (zamrażarka): it has a print, is open, has not reached II
+          reading and the Sejm has not worked on it for frozen_after_days or longer. NULL
+          without a print.
+      - name: was_ever_frozen
+        description: >
+          The bill is frozen now or was before: longest_days_without_sejm_work reached
+          frozen_after_days. So it stays true after the Sejm has come back to the bill, also when
+          the act is in force. NULL without a print and for a bill received less than
+          frozen_after_days ago, which could not have been frozen yet.
+      - name: frozen_after_days
+        description: >
+          Threshold of is_frozen and was_ever_frozen (dbt var frozen_after_days): half a year, an
+          arbitrary choice.
       - name: sponsor_parse_status
         description: >
           Deputies' bills only: parse_status of the print's cover letter (ok, not_found,

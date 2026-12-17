@@ -145,6 +145,23 @@ def club_shapes(clubs: Iterable[str]) -> alt.Scale:
     )
 
 
+# Sides of the Sejm: each takes the colour of its largest club, bills signed by both a third.
+_SIDE_SLOTS = {"koalicja": 1, "opozycja": 0, "mieszane": 2}
+
+
+def side_scale() -> alt.Scale:
+    """Colour scale of the coalition, the opposition and the bills of both."""
+    slots = _SLOTS_DARK if _is_dark() else _SLOTS_LIGHT
+    return alt.Scale(
+        domain=list(_SIDE_SLOTS), range=[slots[s] for s in _SIDE_SLOTS.values()]
+    )
+
+
+def ink_color() -> str:
+    """Primary text colour, for marks that annotate the data (a median, a threshold)."""
+    return "#efefef" if _is_dark() else "#191919"
+
+
 def series_color() -> str:
     """Colour of a single-series chart (slot 1)."""
     return (_SLOTS_DARK if _is_dark() else _SLOTS_LIGHT)[0]

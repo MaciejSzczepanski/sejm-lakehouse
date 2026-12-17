@@ -667,6 +667,36 @@ models:
       - name: voted_at
         description: Date and time of that voting.
 
+  - name: int_sejm__process_work_days
+    description: >
+      Grain: (process_key, work_date, work_type); PK process_work_day_key.
+      Days the Sejm worked on a document: the dated stages of its process, without the
+      government's position, and the held committee sittings with its print on the agenda
+      (the API does not list those among the stages).
+    columns:
+      - name: process_work_day_key
+        description: Surrogate PK of `(process_key, work_date, work_type)`.
+        data_tests: [unique, not_null]
+      - name: process_key
+        description: The process (stg_sejm__process_details.process_key).
+        data_tests: [not_null]
+      - name: term
+        description: Term of the Sejm (kadencja), e.g. 10.
+      - name: process_number
+        description: Number of the process - that of the print that started it.
+      - name: work_date
+        description: Day of the stage or of the committee sitting.
+        data_tests: [not_null]
+      - name: work_type
+        description: >
+          The stage's name (int_sejm__process_stages.stage_name) or "Posiedzenie komisji" for a
+          committee sitting.
+        data_tests: [not_null]
+      - name: stage_order
+        description: >
+          Order of the stages within the process, to tell the last one of a day; 0 for a
+          committee sitting, which gives way to a stage of the same day.
+
   - name: int_sejm__process_milestones
     description: >
       Grain: process; PK process_key.

@@ -4,9 +4,8 @@
 --
 -- Typical filters / measures:
 --   open bills, where they wait       is_open, current_stage
---   freezer (zamrażarka)              days_receipt_to_referral (to I reading:
---                                     days_referral_to_first_reading)
---   stuck bills                       is_open AND days_since_last_activity > N
+--   freezer (zamrażarka)              is_frozen now, was_ever_frozen (avg = share of the
+--                                     bills old enough), days_without_sejm_work
 --   by applicant / by committee       applicant_type, unnest(referred_committee_codes)
 --   whose bill                        initiator (government, deputies_coalition,
 --                                     deputies_opposition, deputies_mixed, ...),
@@ -78,6 +77,15 @@ SELECT
     b.days_at_president,
     b.days_total,
     b.days_since_last_activity,
+
+    -- the freezer
+    b.last_sejm_work_date,
+    b.last_sejm_work_type,
+    b.days_without_sejm_work,
+    b.longest_days_without_sejm_work,
+    b.is_frozen,
+    b.was_ever_frozen,
+    b.frozen_after_days,
 
     -- deputies' bills: who signed (cover letter of the print)
     b.sponsor_parse_status,

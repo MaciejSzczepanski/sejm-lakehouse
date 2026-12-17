@@ -23,6 +23,12 @@ dispatch:
   - macro_namespace: dbt_utils
     search_order: ["sejm", "dbt_utils"]
 
+# Days without any work of the Sejm after which a bill counts as frozen (fct_sejm__bills).
+# Half a year is an arbitrary choice, though not an unreasonable one: before II reading about
+# 3% of the finished breaks in the work lasted this long (2026-12).
+vars:
+  frozen_after_days: 180
+
 # Schemas are used verbatim (macros/generate_schema_name.sql): staging -> "staging", not
 # "<target schema>_staging". The intermediate layer lands in "int". dbt creates these schemas
 # itself on the first run; raw and derived stay owned by the lake migrations
