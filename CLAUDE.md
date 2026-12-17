@@ -15,6 +15,8 @@
 ## Style
 
 - Prefer the simple solution; name the gap it leaves in a sentence instead of covering every case.
-- Code, comments, docs and commits in English.
+- Code, comments, docs, commits and the app's interface in English.
+- Text from the Sejm (titles, names, process stages, quotes) stays in Polish as published: never
+  translate or map it. Values the project defines are English codes; the app gives them labels.
 - Comments say why, not what.
 - Commit subject: lowercase, no prefix. Body: why, and what has to be run afterwards.

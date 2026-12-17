@@ -9,15 +9,15 @@ term = term_filter(
     ].to_list()
 )
 
-st.title("Posiedzenia komisji")
+st.title("Committee meetings")
 st.caption(
-    "Posiedzenia z opublikowanym zapisem (`obt_sejm__committee_sittings`, "
-    "`obt_sejm__committee_deputy_activity`). Posiedzenie wspólne kilku komisji jest posiedzeniem "
-    "każdej z nich; sumy dla całego Sejmu liczą je raz."
+    "Meetings with a published record (`obt_sejm__committee_sittings`, "
+    "`obt_sejm__committee_deputy_activity`). A joint meeting of several committees is a meeting of "
+    "each of them; the totals for the whole Sejm count it once."
 )
 
 f1, f2 = st.columns([1, 3])
-include_sub = f1.toggle("Z podkomisjami", value=False)
+include_sub = f1.toggle("With subcommittees", value=False)
 sub_filter = "" if include_sub else "and not is_subcommittee"
 
 totals = query(
@@ -32,16 +32,16 @@ totals = query(
     [term],
 ).row(0, named=True)
 m = st.columns(4)
-m[0].metric("Posiedzenia", fmt_int(totals["meetings"]))
-m[1].metric("W tym wspólne", fmt_int(totals["joint"]))
+m[0].metric("Meetings", fmt_int(totals["meetings"]))
+m[1].metric("Of these, joint", fmt_int(totals["joint"]))
 m[2].metric(
-    "Godziny obrad",
+    "Hours in session",
     fmt_int(totals["hours"]),
-    help="Bez posiedzeń, dla których API nie podaje godziny końca.",
+    help="Without the meetings for which the API gives no closing time.",
 )
-m[3].metric("Słowa w zapisach", fmt_int(totals["tokens"]))
+m[3].metric("Words in the records", fmt_int(totals["tokens"]))
 
-st.subheader("Posiedzenia w miesiącu")
+st.subheader("Meetings per month")
 monthly = query(
     f"""
     select date_trunc('month', meeting_date)::date as month, count(*) as meetings
@@ -56,17 +56,17 @@ show(
     .mark_bar(color=series_color(), cornerRadiusTopLeft=2, cornerRadiusTopRight=2)
     .encode(
         x=alt.X("yearmonth(month):T", title=None),
-        y=alt.Y("meetings:Q", title="Posiedzenia"),
+        y=alt.Y("meetings:Q", title="Meetings"),
         tooltip=[
-            alt.Tooltip("yearmonth(month):T", title="Miesiąc", format="%m.%Y"),
-            alt.Tooltip("meetings:Q", title="Posiedzenia"),
+            alt.Tooltip("yearmonth(month):T", title="Month", format="%b %Y"),
+            alt.Tooltip("meetings:Q", title="Meetings"),
         ],
     )
     .properties(height=220)
 )
 data_view(monthly)
 
-st.subheader("Komisje")
+st.subheader("Committees")
 committees = query(
     f"""
     select committee_code, any_value(committee_name) as committee_name,
@@ -85,50 +85,50 @@ committees = query(
     [term],
 )
 st.caption(
-    "Aktywność członków: odsetek członków komisji, którzy zabrali głos, liczony po wszystkich "
-    "posiedzeniach. Udział rządu: tury wypowiedzi członków rządu wśród wszystkich tur."
+    "Members who spoke: the share of a committee's members who took the floor, over all its meetings. "
+    "Government's share: turns of members of the government among all turns."
 )
 st.dataframe(
     committees,
     hide_index=True,
     width="stretch",
     column_config={
-        "committee_code": "Kod",
-        "committee_name": st.column_config.TextColumn("Komisja", width="large"),
-        "meetings": st.column_config.NumberColumn("Posiedzenia"),
-        "joint": st.column_config.NumberColumn("Wspólne"),
-        "hours": st.column_config.NumberColumn("Godziny"),
-        "avg_members": st.column_config.NumberColumn("Śr. skład"),
+        "committee_code": "Code",
+        "committee_name": st.column_config.TextColumn("Committee", width="large"),
+        "meetings": st.column_config.NumberColumn("Meetings"),
+        "joint": st.column_config.NumberColumn("Joint"),
+        "hours": st.column_config.NumberColumn("Hours"),
+        "avg_members": st.column_config.NumberColumn("Avg. members"),
         "members_spoken_share": st.column_config.ProgressColumn(
-            "Członkowie zabierający głos",
+            "Members who spoke",
             format="percent",
             min_value=0.0,
             max_value=1.0,
         ),
         "government_share": st.column_config.NumberColumn(
-            "Udział rządu w turach", format="percent"
+            "Government's share of turns", format="percent"
         ),
-        "outside_speakers": st.column_config.NumberColumn("Mówcy spoza składu"),
+        "outside_speakers": st.column_config.NumberColumn("Speakers from outside"),
     },
 )
 
-st.subheader("Aktywność posłów w komisjach")
+st.subheader("Deputies' activity in committees")
 min_tokens = query(
     "select max(substantive_min_tokens) from marts.obt_sejm__committee_deputy_activity"
 ).item()
 st.caption(
-    "Każde posiedzenie komisji, w której poseł był członkiem w dniu posiedzenia, liczy się raz "
-    "(posiedzenie wspólne kilku jego komisji też raz). „Zabrał głos” - przynajmniej jedna tura. "
-    f"Wypowiedź potencjalnie merytoryczna to tura od {min_tokens} słów, wygłoszona nie w roli "
-    "prowadzącego. Długość tylko odsiewa przytaknięcia, wtrącenia i krótkie spory: długa "
-    "polemika też się liczy, a komisje śledcze wypadają nisko, bo świadków pyta się krótko."
+    "Each meeting of a committee the deputy belonged to on that day counts once (so does a joint "
+    "meeting of several of their committees). “Spoke at” means at least one turn. A potentially "
+    f"substantive turn has at least {min_tokens} words and was not given as the chair. Length only "
+    "sifts out nods, remarks and short quarrels: a long polemic counts too, and investigative committees "
+    "come out low, because witnesses are asked short questions."
 )
 skip_presiding = st.toggle(
-    "Bez prowadzenia obrad",
+    "Without chairing",
     value=True,
     help=(
-        "Pomija tury wygłoszone w roli prowadzącego posiedzenie oraz posiedzenia, na których "
-        "poseł mówił tylko w tej roli. Wypowiedzi merytoryczne nigdy nie obejmują prowadzenia."
+        "Leaves out the turns given as the chair of a meeting, and the meetings at which the deputy "
+        "spoke only as the chair. Substantive turns never include chairing."
     ),
 )
 if skip_presiding:
@@ -170,11 +170,11 @@ if not deputies.is_empty():
         (pl.col("member_meetings") >= 10) & (pl.col("spoken_meetings") == 0)
     )
     m1.metric(
-        "Posłowie, którzy nie zabrali głosu na ≥ 10 posiedzeniach swoich komisji",
+        "Deputies who never spoke at ≥ 10 meetings of their committees",
         fmt_int(len(silent)),
     )
     m2.metric(
-        "Mediana odsetka posiedzeń z zabraniem głosu",
+        "Median share of meetings at which a deputy spoke",
         fmt_pct(
             deputies.filter(pl.col("member_meetings") >= 10)["spoken_share"].median()
         ),
@@ -185,27 +185,28 @@ st.dataframe(
     width="stretch",
     column_config={
         "deputy_id": None,
-        "deputy_name": "Poseł",
-        "clubs": "Klub(y)",
+        "deputy_name": "Deputy",
+        "clubs": "Club(s)",
         "substantive_utterances": st.column_config.NumberColumn(
-            "Merytoryczne wypowiedzi",
-            help=f"Tury od {min_tokens} słów, bez prowadzenia obrad.",
+            "Substantive turns",
+            help=f"Turns of at least {min_tokens} words, without chairing.",
         ),
         "substantive_meetings": st.column_config.NumberColumn(
-            "Posiedzenia z merytoryczną",
-            help="Posiedzenia z przynajmniej jedną taką wypowiedzią, także poza własnymi komisjami.",
+            "Meetings with a substantive turn",
+            help="Meetings with at least one such turn, also outside the deputy's own committees.",
         ),
-        "member_meetings": st.column_config.NumberColumn("Posiedzenia jego komisji"),
-        "spoken_meetings": st.column_config.NumberColumn("Zabrał głos"),
-        "spoken_outside": st.column_config.NumberColumn(
-            "Głos w komisjach spoza składu"
-        ),
-        "utterances": st.column_config.NumberColumn("Tury wypowiedzi"),
+        "member_meetings": st.column_config.NumberColumn("Meetings of own committees"),
+        "spoken_meetings": st.column_config.NumberColumn("Spoke at"),
+        "spoken_outside": st.column_config.NumberColumn("Spoke at other committees"),
+        "utterances": st.column_config.NumberColumn("Turns"),
         "presiding_utterances": None
         if skip_presiding
-        else st.column_config.NumberColumn("W tym prowadząc"),
+        else st.column_config.NumberColumn("Of these, chairing"),
         "spoken_share": st.column_config.ProgressColumn(
-            "Odsetek z zabraniem głosu", format="percent", min_value=0.0, max_value=1.0
+            "Share of meetings spoken at",
+            format="percent",
+            min_value=0.0,
+            max_value=1.0,
         ),
     },
 )

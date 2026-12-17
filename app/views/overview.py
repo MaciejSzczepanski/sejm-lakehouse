@@ -5,11 +5,14 @@ from common import data_view, fmt_int, query, series_color, show, term_filter
 
 term = term_filter()
 
-st.title("Sejm w liczbach")
+st.title("Sejm in Numbers")
 st.caption(
-    "Warstwa prezentacji nad martami dbt (schemat `marts` w hurtowni DuckLake). "
-    "Dane odświeżają się w aplikacji co 15 minut; wybór kadencji w panelu bocznym "
-    "obowiązuje na wszystkich stronach."
+    "The Sejm is the lower house of the Polish parliament. This app shows its votings, bills, "
+    "debates and committees from the dbt marts of a DuckLake warehouse (schema `marts`), built "
+    "from the public Sejm API. Names, titles and quotes stay in Polish, as the Sejm publishes them."
+)
+st.caption(
+    "The app picks up new data every 15 minutes. The term chosen in the sidebar applies to all pages."
 )
 
 totals = query(
@@ -30,37 +33,37 @@ totals = query(
 ).row(0, named=True)
 
 cols = st.columns(5)
-cols[0].metric("Głosowania", fmt_int(totals["votings"]))
-cols[1].metric("Wystąpienia na sali", fmt_int(totals["statements"]))
-cols[2].metric("Interpelacje i zapytania", fmt_int(totals["inquiries"]))
+cols[0].metric("Votings", fmt_int(totals["votings"]))
+cols[1].metric("Statements in the chamber", fmt_int(totals["statements"]))
+cols[2].metric("Inquiries", fmt_int(totals["inquiries"]))
 cols[3].metric(
-    "Projekty ustaw",
+    "Bills",
     fmt_int(totals["bills"]),
-    help="Projekty w rejestrze (stg_sejm__bills); w tym uchwalone i podpisane.",
+    help="Bills in the register (stg_sejm__bills), the enacted ones included.",
 )
-cols[4].metric("Posiedzenia komisji", fmt_int(totals["committee_meetings"]))
+cols[4].metric("Committee meetings", fmt_int(totals["committee_meetings"]))
 if totals["bills"]:
     st.caption(
-        f"Z {fmt_int(totals['bills'])} projektów ustaw weszło w życie {fmt_int(totals['enacted'])}."
+        f"Of {fmt_int(totals['bills'])} bills, {fmt_int(totals['enacted'])} were enacted."
     )
 
-st.subheader("Aktywność miesiąc po miesiącu")
+st.subheader("Activity month by month")
 monthly = query(
     """
-    select 'Głosowania' as activity, date_trunc('month', voted_date)::date as month,
+    select 'Votings' as activity, date_trunc('month', voted_date)::date as month,
            count(distinct (sitting_number, voting_number)) as n
     from marts.obt_sejm__club_voting_comparison where term = $1 group by all
     union all
-    select 'Wystąpienia na sali', date_trunc('month', sitting_date)::date, count(*)
+    select 'Statements in the chamber', date_trunc('month', sitting_date)::date, count(*)
     from marts.obt_sejm__statements where term = $1 and not is_proceedings_record group by all
     union all
-    select 'Interpelacje i zapytania', date_trunc('month', receipt_date)::date, count(*)
+    select 'Inquiries', date_trunc('month', receipt_date)::date, count(*)
     from marts.obt_sejm__inquiry where term = $1 and is_inquiry_row group by all
     union all
-    select 'Posiedzenia komisji', date_trunc('month', meeting_date)::date, count(*)
+    select 'Committee meetings', date_trunc('month', meeting_date)::date, count(*)
     from marts.obt_sejm__committee_sittings where term = $1 and is_meeting_row group by all
     union all
-    select 'Projekty ustaw (wpływ)', date_trunc('month', receipt_date)::date, count(*)
+    select 'Bills submitted', date_trunc('month', receipt_date)::date, count(*)
     from marts.obt_sejm__legislative_process where term = $1 group by all
     order by activity, month
     """,
@@ -68,7 +71,7 @@ monthly = query(
 )
 
 if monthly.is_empty():
-    st.info("Brak danych dla tej kadencji.")
+    st.info("No data for this term.")
 else:
     # Measures of different scale: small multiples, each with its own y axis, sharing the
     # x domain so the months line up.
@@ -87,27 +90,27 @@ else:
                 x=alt.X("yearmonth(month):T", title=None, scale=months),
                 y=alt.Y("n:Q", title=None, axis=alt.Axis(tickCount=3)),
                 tooltip=[
-                    alt.Tooltip("activity:N", title="Co"),
-                    alt.Tooltip("yearmonth(month):T", title="Miesiąc", format="%m.%Y"),
-                    alt.Tooltip("n:Q", title="Liczba", format=",d"),
+                    alt.Tooltip("activity:N", title="What"),
+                    alt.Tooltip("yearmonth(month):T", title="Month", format="%b %Y"),
+                    alt.Tooltip("n:Q", title="Count", format=",d"),
                 ],
             )
             .properties(height=110)
         )
     data_view(monthly.pivot(on="activity", index="month", values="n").sort("month"))
 
-st.subheader("Świeżość danych")
+st.subheader("Data freshness")
 freshness = query(
     """
-    select 'obt_sejm__club_voting_comparison' as mart, 'ostatnie głosowanie' as what, max(voted_date) as last_date
+    select 'obt_sejm__club_voting_comparison' as mart, 'last voting' as what, max(voted_date) as last_date
     from marts.obt_sejm__club_voting_comparison where term = $1
-    union all select 'obt_sejm__statements', 'ostatni dzień posiedzenia', max(sitting_date)
+    union all select 'obt_sejm__statements', 'last sitting day', max(sitting_date)
     from marts.obt_sejm__statements where term = $1
-    union all select 'obt_sejm__inquiry', 'ostatni wpływ', max(receipt_date)
+    union all select 'obt_sejm__inquiry', 'last inquiry received', max(receipt_date)
     from marts.obt_sejm__inquiry where term = $1
-    union all select 'obt_sejm__committee_sittings', 'ostatnie posiedzenie z zapisem', max(meeting_date)
+    union all select 'obt_sejm__committee_sittings', 'last meeting with a record', max(meeting_date)
     from marts.obt_sejm__committee_sittings where term = $1
-    union all select 'obt_sejm__legislative_process', 'stan na (as_of_date)', max(as_of_date)
+    union all select 'obt_sejm__legislative_process', 'as of (as_of_date)', max(as_of_date)
     from marts.obt_sejm__legislative_process where term = $1
     """,
     [term],
@@ -117,7 +120,7 @@ st.dataframe(
     hide_index=True,
     column_config={
         "mart": "Mart",
-        "what": "Co",
-        "last_date": st.column_config.DateColumn("Data", format="DD.MM.YYYY"),
+        "what": "What",
+        "last_date": st.column_config.DateColumn("Date", format="D MMM YYYY"),
     },
 )

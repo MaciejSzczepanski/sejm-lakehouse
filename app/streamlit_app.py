@@ -6,7 +6,7 @@ Run from the repo root with `make app` (reads the lake connection from ENV_FILE)
 import streamlit as st
 
 st.set_page_config(
-    page_title="Sejm w liczbach",
+    page_title="Sejm in Numbers",
     page_icon=":material/account_balance:",
     layout="wide",
 )
@@ -15,44 +15,42 @@ pages = {
     "": [
         st.Page(
             "views/overview.py",
-            title="Przegląd",
+            title="Overview",
             icon=":material/dashboard:",
             default=True,
         ),
     ],
-    "Głosowania": [
+    "Votings": [
         st.Page(
-            "views/club_votes.py", title="Zgodność klubów", icon=":material/handshake:"
+            "views/club_votes.py", title="Club agreement", icon=":material/handshake:"
         ),
+        st.Page("views/discipline.py", title="Club discipline", icon=":material/rule:"),
+    ],
+    "Legislation": [
         st.Page(
-            "views/discipline.py", title="Dyscyplina klubowa", icon=":material/rule:"
+            "views/legislation.py", title="Legislative process", icon=":material/gavel:"
         ),
     ],
-    "Legislacja": [
-        st.Page(
-            "views/legislation.py", title="Proces legislacyjny", icon=":material/gavel:"
-        ),
-    ],
-    "Kontrola rządu": [
+    "Government oversight": [
         st.Page(
             "views/inquiries.py",
-            title="Interpelacje i zapytania",
+            title="Inquiries",
             icon=":material/help:",
         ),
     ],
-    "Debata": [
+    "Debate": [
         st.Page(
             "views/statements.py",
-            title="Wystąpienia",
+            title="Statements",
             icon=":material/record_voice_over:",
         ),
         st.Page(
-            "views/interjections.py", title="Okrzyki z sali", icon=":material/campaign:"
+            "views/interjections.py", title="Interjections", icon=":material/campaign:"
         ),
     ],
-    "Komisje": [
+    "Committees": [
         st.Page(
-            "views/committees.py", title="Posiedzenia komisji", icon=":material/groups:"
+            "views/committees.py", title="Committee meetings", icon=":material/groups:"
         ),
     ],
 }

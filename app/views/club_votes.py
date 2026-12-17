@@ -7,6 +7,7 @@ from common import (
     club_scale,
     club_shapes,
     data_view,
+    fmt_int,
     fmt_pct,
     line_kind_filter,
     query,
@@ -16,21 +17,21 @@ from common import (
 
 term = term_filter()
 
-st.title("Zgodność klubów w głosowaniach")
+st.title("Club agreement in votings")
 st.caption(
-    "Jak często dwa kluby miały w głosowaniu tę samą linię (`agg_sejm__club_pair_votings`). "
-    "Mianownik to głosowania, w których oba kluby miały linię; udziały są liczone z sum, "
-    "nie uśredniane."
+    "How often two clubs had the same line in a voting (`agg_sejm__club_pair_votings`). The "
+    "denominator is the votings in which both clubs had a line; shares are computed from sums, "
+    "not averaged. `niez.` stands for the deputies outside any club."
 )
 
 f1, f2, f3 = st.columns([2, 1, 2])
 stem, suffix = line_kind_filter(f1)
 min_both = f2.number_input(
-    "Min. wspólnych głosowań",
+    "Min. shared votings",
     min_value=1,
     value=50,
     step=10,
-    help="Pary z mniejszą liczbą głosowań, w których oba kluby miały linię, nie są pokazywane.",
+    help="Pairs with fewer votings in which both clubs had a line are not shown.",
 )
 both_col = f"both_{stem}_lines{suffix}_count"
 same_col = f"same_{stem}_line{suffix}_count"
@@ -41,14 +42,14 @@ bounds = query(
     [term],
 ).row(0)
 if bounds[0] is None:
-    st.info("Brak głosowań dla tej kadencji.")
+    st.info("No votings for this term.")
     st.stop()
 date_from, date_to = f3.slider(
-    "Okres (posiedzenia)",
+    "Period (sittings)",
     min_value=bounds[0],
     max_value=bounds[1],
     value=bounds,
-    format="MM.YYYY",
+    format="MMM YYYY",
 )
 
 pairs = query(
@@ -72,9 +73,9 @@ club_votings = (
     .sort(["n", "club"], descending=[True, False])
 )
 default_clubs = club_votings.filter(pl.col("n") >= 200)["club"].to_list()
-clubs = st.multiselect("Kluby", club_votings["club"].to_list(), default=default_clubs)
+clubs = st.multiselect("Clubs", club_votings["club"].to_list(), default=default_clubs)
 
-st.subheader("Macierz zgodności")
+st.subheader("Agreement matrix")
 matrix = pairs.filter(
     pl.col("club").is_in(clubs)
     & pl.col("compared_club").is_in(clubs)
@@ -82,7 +83,7 @@ matrix = pairs.filter(
 )
 order = club_votings.filter(pl.col("club").is_in(clubs))["club"].to_list()
 if matrix.is_empty():
-    st.info("Brak par spełniających warunki.")
+    st.info("No pairs meet the conditions.")
 else:
     heat = (
         alt.Chart(matrix)
@@ -100,14 +101,16 @@ else:
             color=alt.Color(
                 "same_share:Q",
                 scale=alt.Scale(scheme=SEQUENTIAL_SCHEME, domain=[0, 1]),
-                legend=alt.Legend(title="Ta sama linia", format="%"),
+                legend=alt.Legend(title="Same line", format="%"),
             ),
             tooltip=[
-                alt.Tooltip("club:N", title="Klub"),
-                alt.Tooltip("compared_club:N", title="Porównywany"),
-                alt.Tooltip("same_share:Q", title="Ta sama linia", format=".1%"),
-                alt.Tooltip("same_line:Q", title="Głosowania zgodne", format=",d"),
-                alt.Tooltip("both_lines:Q", title="Oba kluby z linią", format=",d"),
+                alt.Tooltip("club:N", title="Club"),
+                alt.Tooltip("compared_club:N", title="Compared with"),
+                alt.Tooltip("same_share:Q", title="Same line", format=".1%"),
+                alt.Tooltip("same_line:Q", title="Votings in agreement", format=",d"),
+                alt.Tooltip(
+                    "both_lines:Q", title="Both clubs with a line", format=",d"
+                ),
             ],
         )
         .properties(height=max(260, 34 * len(order)))
@@ -119,15 +122,15 @@ else:
         .sort(
             pl.col("club").replace_strict(order, list(range(len(order))), default=99)
         ),
-        "Dane (udział głosowań z tą samą linią)",
+        "Data (share of votings with the same line)",
     )
 
-st.subheader("Zgodność jednego klubu z innymi w czasie")
+st.subheader("Agreement of one club with the others over time")
 c1, c2 = st.columns([1, 3])
 if not order:
-    st.info("Wybierz kluby powyżej.")
+    st.info("Pick the clubs above.")
     st.stop()
-club = c1.selectbox("Klub", order)
+club = c1.selectbox("Club", order)
 others = [c for c in order if c != club]
 # The clubs of the coalition vote nearly the same, so their lines lie on one another: by
 # default the first of them (in the order of CLUB_SLOTS) stands for all.
@@ -136,11 +139,11 @@ coalition = query(
 )["club_id"].to_list()
 coloured = [c for c in CLUB_SLOTS if c in others]
 against = c2.multiselect(
-    "Porównywane kluby",
+    "Compared clubs",
     others,
     default=[c for c in coloured if c in coalition][:1]
     + [c for c in coloured if c not in coalition],
-    help="Do wyboru są kluby zaznaczone nad macierzą.",
+    help="The choice is the clubs picked above the matrix.",
 )
 trend = query(
     f"""
@@ -157,43 +160,43 @@ trend = query(
 ).filter(pl.col("compared_club").is_in(against))
 st.caption(
     (
-        "Kluby koalicji głosują prawie tak samo, więc domyślnie jest tu jeden z nich. "
+        "The coalition clubs vote almost alike, so by default one of them stands for all. "
         if coalition
         else ""
     )
-    + "Oś pionowa dopasowuje się do wybranych klubów i nie musi zaczynać się od zera. Miesiące "
-    "z mniej niż 10 wspólnymi głosowaniami z linią są pominięte."
+    + "The vertical axis fits the chosen clubs and need not start at zero. Months with fewer than 10 "
+    "shared votings with a line are left out."
 )
 if not against:
-    st.info("Wybierz kluby do porównania.")
+    st.info("Pick the clubs to compare.")
 elif trend.is_empty():
-    st.info("Za mało danych.")
+    st.info("Not enough data.")
 else:
     base = alt.Chart(trend).encode(
-        x=alt.X("month:T", title=None, axis=alt.Axis(format="%m.%Y")),
+        x=alt.X("month:T", title=None, axis=alt.Axis(format="%b %Y")),
         y=alt.Y(
             "same_share:Q",
-            title="Ta sama linia",
+            title="Same line",
             axis=alt.Axis(format="%"),
             scale=alt.Scale(zero=False),
         ),
         color=alt.Color(
             "compared_club:N",
             scale=club_scale(trend["compared_club"].unique()),
-            title="Porównywany klub",
+            title="Compared club",
         ),
         tooltip=[
-            alt.Tooltip("compared_club:N", title="Klub"),
-            alt.Tooltip("month:T", title="Miesiąc", format="%m.%Y"),
-            alt.Tooltip("same_share:Q", title="Ta sama linia", format=".1%"),
-            alt.Tooltip("both_lines:Q", title="Oba kluby z linią", format=",d"),
+            alt.Tooltip("compared_club:N", title="Club"),
+            alt.Tooltip("month:T", title="Month", format="%b %Y"),
+            alt.Tooltip("same_share:Q", title="Same line", format=".1%"),
+            alt.Tooltip("both_lines:Q", title="Both clubs with a line", format=",d"),
         ],
     )
     points = base.mark_point(size=60, filled=True).encode(
         shape=alt.Shape(
             "compared_club:N",
             scale=club_shapes(trend["compared_club"].unique()),
-            title="Porównywany klub",
+            title="Compared club",
         )
     )
     show((base.mark_line(strokeWidth=2) + points).properties(height=420))
@@ -203,9 +206,9 @@ else:
         )
     )
 
-st.subheader("Głosowania, w których kluby się różniły")
+st.subheader("Votings in which the clubs differed")
 compared = st.selectbox(
-    "Porównaj z", [c for c in club_votings["club"].to_list() if c != club]
+    "Compare with", [c for c in club_votings["club"].to_list() if c != club]
 )
 diff = query(
     f"""
@@ -228,26 +231,26 @@ agreement = pairs.filter(
 if not agreement.is_empty():
     row = agreement.row(0, named=True)
     st.caption(
-        f"{club} i {compared}: ta sama linia w {fmt_pct(row['same_share'])} z "
-        f"{row['both_lines']} głosowań, w których oba kluby miały linię; różnych: {len(diff)}."
+        f"{club} and {compared}: the same line in {fmt_pct(row['same_share'])} of "
+        f"{fmt_int(row['both_lines'])} votings in which both had a line; different in {fmt_int(len(diff))}."
     )
 st.dataframe(
     diff,
     hide_index=True,
     width="stretch",
     column_config={
-        "voted_at": st.column_config.DatetimeColumn("Kiedy", format="DD.MM.YYYY HH:mm"),
-        "sitting_number": "Pos.",
-        "voting_number": "Nr",
-        "title": st.column_config.TextColumn("Tytuł", width="large"),
-        "topic": st.column_config.TextColumn("Temat", width="large"),
+        "voted_at": st.column_config.DatetimeColumn("When", format="D MMM YYYY, HH:mm"),
+        "sitting_number": "Sitting",
+        "voting_number": "No.",
+        "title": st.column_config.TextColumn("Title", width="large"),
+        "topic": st.column_config.TextColumn("Topic", width="large"),
         "club_line": club,
         "compared_line": compared,
         "club_fraction": st.column_config.NumberColumn(
-            f"Spójność {club}", format="percent"
+            f"Cohesion of {club}", format="percent"
         ),
         "compared_fraction": st.column_config.NumberColumn(
-            f"Spójność {compared}", format="percent"
+            f"Cohesion of {compared}", format="percent"
         ),
     },
 )

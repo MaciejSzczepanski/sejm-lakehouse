@@ -13,9 +13,9 @@ from common import (
 )
 
 KINDS = {
-    "inquiries": "interpelacje i zapytania",
-    "interpellations": "interpelacje",
-    "written_questions": "zapytania pisemne",
+    "inquiries": "all",
+    "interpellations": "interpellations",
+    "written_questions": "written questions",
 }
 MART_KIND = {
     "interpellations": "interpellation",
@@ -26,19 +26,19 @@ term = term_filter(
     query("select distinct term from marts.obt_sejm__inquiry")["term"].to_list()
 )
 
-st.title("Interpelacje i zapytania pisemne")
+st.title("Interpellations and written questions")
 st.caption(
-    "Kontrola rządu przez posłów (`agg_sejm__club_daily_inquiries`, `obt_sejm__inquiry`). "
-    "Duplikat to szablonowa kopia: ten sam autor złożył prawie identyczny tekst tego samego dnia."
+    "How deputies hold the government to account (`agg_sejm__club_daily_inquiries`, `obt_sejm__inquiry`). "
+    "A duplicate is a template copy: the same author filed an almost identical text on the same day."
 )
 
 f1, f2, f3 = st.columns(3)
-kind = f1.radio("Rodzaj", list(KINDS), format_func=KINDS.get, horizontal=True)
-unique_only = f2.toggle("Bez duplikatów", value=True)
+kind = f1.radio("Kind", list(KINDS), format_func=KINDS.get, horizontal=True)
+unique_only = f2.toggle("Without duplicates", value=True)
 per_member = f3.toggle(
-    "Na posła klubu",
+    "Per club member",
     value=True,
-    help="Liczba podzielona przez średnią liczebność klubu w miesiącu - porównuje kluby różnej wielkości.",
+    help="The count divided by the average size of the club in the month, to compare clubs of different size.",
 )
 count_col = f"{kind}_unique_count" if unique_only else f"{kind}_count"
 kind_filter = "" if kind == "inquiries" else f"and kind = '{MART_KIND[kind]}'"
@@ -61,22 +61,22 @@ monthly = (
     .sort("month")
 )
 measure = "per_member" if per_member else "n"
-measure_title = "Na posła klubu" if per_member else "Liczba"
+measure_title = "Per club member" if per_member else "Count"
 
-st.subheader("Miesiąc po miesiącu")
+st.subheader("Month by month")
 st.caption(
-    "Wspólna interpelacja posłów kilku klubów liczy się w każdym z nich. Mniejsze kluby i "
-    "niezrzeszeni są zebrani w „Inne”."
+    "An inquiry filed jointly by deputies of several clubs counts in each of them. Smaller clubs and "
+    "deputies outside any club (`niez.`) are put together as “Other”."
 )
 base = alt.Chart(monthly).encode(
-    x=alt.X("month:T", title=None, axis=alt.Axis(format="%m.%Y")),
+    x=alt.X("month:T", title=None, axis=alt.Axis(format="%b %Y")),
     y=alt.Y(f"{measure}:Q", title=measure_title),
-    color=alt.Color("club:N", scale=club_scale(monthly["club"].unique()), title="Klub"),
+    color=alt.Color("club:N", scale=club_scale(monthly["club"].unique()), title="Club"),
     tooltip=[
-        alt.Tooltip("club:N", title="Klub"),
-        alt.Tooltip("month:T", title="Miesiąc", format="%m.%Y"),
-        alt.Tooltip("n:Q", title="Liczba", format=",d"),
-        alt.Tooltip("per_member:Q", title="Na posła", format=".2f"),
+        alt.Tooltip("club:N", title="Club"),
+        alt.Tooltip("month:T", title="Month", format="%b %Y"),
+        alt.Tooltip("n:Q", title="Count", format=",d"),
+        alt.Tooltip("per_member:Q", title="Per member", format=".2f"),
     ],
 )
 show(
@@ -86,11 +86,11 @@ show(
 )
 data_view(monthly.pivot(on="club", index="month", values=measure).sort("month"))
 
-st.subheader("Kluby w całej kadencji")
+st.subheader("Clubs over the whole term")
 clubs = query(
     f"""
     with months as (
-        select club_id, any_value(club_name) as club_name, date_trunc('month', date) as month,
+        select club_id, date_trunc('month', date) as month,
                sum({kind}_count) as all_n, sum({kind}_unique_count) as unique_n,
                sum({kind}_duplicated_count) as dup_n, sum({kind}_group_count) as group_n,
                avg(members_count) as members
@@ -98,7 +98,7 @@ clubs = query(
         where term = $1
         group by club_id, month
     )
-    select club_id, any_value(club_name) as club_name, sum(all_n) as all_n, sum(unique_n) as unique_n,
+    select club_id, sum(all_n) as all_n, sum(unique_n) as unique_n,
            sum(dup_n) / nullif(sum(all_n), 0) as dup_share,
            sum(group_n) / nullif(sum(unique_n), 0) as group_share,
            sum({"unique_n" if unique_only else "all_n"}) / nullif(sum(members), 0) as per_member_month,
@@ -114,24 +114,27 @@ st.dataframe(
     hide_index=True,
     width="stretch",
     column_config={
-        "club_id": "Klub",
-        "club_name": "Nazwa",
-        "all_n": st.column_config.NumberColumn("Wszystkie", format="localized"),
-        "unique_n": st.column_config.NumberColumn("Bez duplikatów", format="localized"),
+        "club_id": "Club",
+        "all_n": st.column_config.NumberColumn("All", format="localized"),
+        "unique_n": st.column_config.NumberColumn(
+            "Without duplicates", format="localized"
+        ),
         "dup_share": st.column_config.NumberColumn(
-            "Udział duplikatów", format="percent"
+            "Share of duplicates", format="percent"
         ),
         "group_share": st.column_config.NumberColumn(
-            "Współautorskie", format="percent", help="Udział wśród nieduplikatów."
+            "Co-authored",
+            format="percent",
+            help="Share among those that are not duplicates.",
         ),
         "per_member_month": st.column_config.NumberColumn(
-            "Na posła i miesiąc", format="%.2f"
+            "Per member and month", format="%.2f"
         ),
-        "avg_members": st.column_config.NumberColumn("Śr. liczebność"),
+        "avg_members": st.column_config.NumberColumn("Avg. members"),
     },
 )
 
-st.subheader("Odpowiedzi")
+st.subheader("Answers")
 answers = query(
     f"""
     select kind, count(*) as inquiries,
@@ -146,16 +149,18 @@ answers = query(
 )
 cols = st.columns(max(len(answers), 1))
 for col, row in zip(cols, answers.iter_rows(named=True)):
-    label = "Interpelacje" if row["kind"] == "interpellation" else "Zapytania pisemne"
-    col.metric(
-        f"{label}: z odpowiedzią",
-        fmt_pct(row["answered_share"]),
-        help=f"Z {fmt_int(row['inquiries'])}.",
+    label = (
+        "Interpellations" if row["kind"] == "interpellation" else "Written questions"
     )
-    col.metric(f"{label}: mediana dni do odpowiedzi", fmt_int(row["median_days"]))
-    col.metric(f"{label}: odpowiedź po terminie", fmt_pct(row["delayed_share"]))
+    col.metric(
+        f"{label}: answered",
+        fmt_pct(row["answered_share"]),
+        help=f"Of {fmt_int(row['inquiries'])}.",
+    )
+    col.metric(f"{label}: median days to answer", fmt_int(row["median_days"]))
+    col.metric(f"{label}: answered late", fmt_pct(row["delayed_share"]))
 
-st.subheader("Autorzy")
+st.subheader("Authors")
 authors = query(
     f"""
     select deputy_id, any_value(deputy_name) as deputy_name,
@@ -178,26 +183,26 @@ st.dataframe(
     width="stretch",
     column_config={
         "deputy_id": None,
-        "deputy_name": "Poseł",
-        "clubs": "Klub(y) przy wpływie",
-        "inquiries": st.column_config.NumberColumn("Wszystkie", format="localized"),
+        "deputy_name": "Deputy",
+        "clubs": "Club(s) on receipt",
+        "inquiries": st.column_config.NumberColumn("All", format="localized"),
         "unique_inquiries": st.column_config.NumberColumn(
-            "Bez duplikatów", format="localized"
+            "Without duplicates", format="localized"
         ),
         "weighted": st.column_config.NumberColumn(
-            "Ważone",
+            "Weighted",
             format="%.1f",
-            help="Współautorstwo dzielone przez liczbę autorów.",
+            help="A co-authored inquiry is divided by the number of its authors.",
         ),
-        "coauthored": st.column_config.NumberColumn("Współautorskie"),
-        "answered_share": st.column_config.NumberColumn(
-            "Z odpowiedzią", format="percent"
-        ),
+        "coauthored": st.column_config.NumberColumn("Co-authored"),
+        "answered_share": st.column_config.NumberColumn("Answered", format="percent"),
     },
 )
 
-st.subheader("Wyszukiwarka")
-phrase = st.text_input("Fraza w tytule", placeholder="np. szpital, CPK, wilki")
+st.subheader("Search")
+phrase = st.text_input(
+    "Phrase in the title", placeholder="in Polish, e.g. szpital, CPK, wilki"
+)
 if phrase:
     found = query(
         f"""
@@ -212,18 +217,20 @@ if phrase:
         """,
         [term, phrase],
     )
-    st.caption(f"Znaleziono {len(found)} (pokazujemy do 500).")
+    st.caption(f"Found {len(found)} (at most 500 are shown).")
     st.dataframe(
         found,
         hide_index=True,
         width="stretch",
         column_config={
-            "receipt_date": st.column_config.DateColumn("Wpływ", format="DD.MM.YYYY"),
-            "kind": "Rodzaj",
-            "inquiry_number": "Nr",
-            "title": st.column_config.TextColumn("Tytuł", width="large"),
-            "authors": "Autorzy",
-            "is_duplicate": "Duplikat",
-            "answers": "Odpowiedzi",
+            "receipt_date": st.column_config.DateColumn(
+                "Received", format="D MMM YYYY"
+            ),
+            "kind": "Kind",
+            "inquiry_number": "No.",
+            "title": st.column_config.TextColumn("Title", width="large"),
+            "authors": "Authors",
+            "is_duplicate": "Duplicate",
+            "answers": "Answers",
         },
     )

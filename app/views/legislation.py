@@ -17,55 +17,55 @@ from common import (
 )
 
 STAGES = {
-    "awaiting_print": "czeka na druk",
-    "awaiting_referral": "czeka na skierowanie",
-    "awaiting_first_reading": "czeka na I czytanie",
-    "in_committee": "w komisji",
-    "awaiting_second_reading": "po sprawozdaniu komisji, czeka na II czytanie",
-    "second_reading": "II czytanie",
-    "at_senate": "w Senacie",
-    "after_senate_position": "po stanowisku Senatu",
-    "at_president": "u Prezydenta",
-    "at_tribunal": "w Trybunale",
-    "vetoed": "weto (bez głosowania nad nim)",
-    "signed": "podpisana",
-    "rejected": "odrzucona",
-    "veto_upheld": "weto utrzymane",
-    "withdrawn": "wycofana",
-    "not_proceeded": "nie procedowana",
+    "awaiting_print": "awaiting print",
+    "awaiting_referral": "awaiting referral",
+    "awaiting_first_reading": "awaiting first reading",
+    "in_committee": "in committee",
+    "awaiting_second_reading": "reported, awaiting second reading",
+    "second_reading": "second reading",
+    "at_senate": "in the Senate",
+    "after_senate_position": "after the Senate's position",
+    "at_president": "with the President",
+    "at_tribunal": "at the Constitutional Tribunal",
+    "vetoed": "vetoed (veto not voted on)",
+    "signed": "signed",
+    "rejected": "rejected",
+    "veto_upheld": "veto upheld",
+    "withdrawn": "withdrawn",
+    "not_proceeded": "not proceeded with",
 }
 INITIATORS = {
-    "government": "Rada Ministrów",
-    "deputies_coalition": "posłowie koalicji",
-    "deputies_opposition": "posłowie opozycji",
-    "deputies_mixed": "posłowie obu stron",
-    "deputies_unaffiliated": "posłowie niezrzeszeni",
-    "deputies_unknown": "posłowie (strona nieustalona)",
-    "committee": "komisja sejmowa",
-    "president": "Prezydent",
-    "senate": "Senat",
-    "citizens": "obywatele",
+    "government": "government",
+    "deputies_coalition": "coalition deputies",
+    "deputies_opposition": "opposition deputies",
+    "deputies_mixed": "deputies of both sides",
+    "deputies_unaffiliated": "unaffiliated deputies",
+    "deputies_unknown": "deputies (side unknown)",
+    "committee": "Sejm committee",
+    "president": "President",
+    "senate": "Senate",
+    "citizens": "citizens",
 }
 OUTCOMES = {
-    "enacted": "uchwalona i podpisana",
-    "open": "w toku",
-    "rejected": "odrzucona",
-    "veto_upheld": "weto utrzymane",
-    "withdrawn": "wycofana",
-    "not_proceeded": "nie procedowana",
+    "enacted": "passed and signed",
+    "open": "in progress",
+    "rejected": "rejected",
+    "veto_upheld": "veto upheld",
+    "withdrawn": "withdrawn",
+    "not_proceeded": "not proceeded with",
 }
-# Where a bill can freeze: the stages before II reading, one panel of the chart each, with
+# Where a bill can freeze: the stages before the second reading, one panel of the chart each, with
 # the short name of its median in the table.
 FREEZER_PANELS = {
-    "Czeka na I czytanie": ["awaiting_referral", "awaiting_first_reading"],
-    "W komisjach": ["in_committee"],
-    "Po sprawozdaniu, czeka na II czytanie": ["awaiting_second_reading"],
+    "Awaiting first reading": ["awaiting_referral", "awaiting_first_reading"],
+    "In committee": ["in_committee"],
+    "Reported, awaiting second reading": ["awaiting_second_reading"],
 }
-PANEL_MEDIANS = ["I czyt.", "komisje", "II czyt."]
+PANEL_MEDIANS = ["1st reading", "committee", "2nd reading"]
 SIDES = {
-    "deputies_coalition": "koalicja",
-    "deputies_opposition": "opozycja",
-    "deputies_mixed": "mieszane",
+    "deputies_coalition": "coalition",
+    "deputies_opposition": "opposition",
+    "deputies_mixed": "mixed",
 }
 # Categorical slots, fixed per outcome (reference palette order).
 OUTCOME_COLORS = ["#008a17", "#257de0", "#ec4647", "#6a4ce2", "#f2a600", "#9c9c9c"]
@@ -76,10 +76,10 @@ term = term_filter(
     ].to_list()
 )
 
-st.title("Proces legislacyjny")
+st.title("Legislative process")
 st.caption(
-    "Projekty ustaw i ich droga przez Sejm, Senat i do Prezydenta "
-    "(`obt_sejm__legislative_process`, stan z ostatniego przebudowania modelu)."
+    "Bills and their way through the Sejm, the Senate and to the President "
+    "(`obt_sejm__legislative_process`, as of the last rebuild of the model)."
 )
 
 bills = query(
@@ -107,25 +107,25 @@ bills = query(
 )
 
 initiators = st.multiselect(
-    "Wnioskodawca",
+    "Applicant",
     [INITIATORS.get(i, i) for i in bills["initiator"].unique(maintain_order=True)],
-    placeholder="wszyscy",
+    placeholder="all",
 )
 if initiators:
     bills = bills.filter(pl.col("initiator_label").is_in(initiators))
 
 enacted = bills.filter(pl.col("outcome") == "enacted")
 m = st.columns(4)
-m[0].metric("Projekty", fmt_int(len(bills)))
-m[1].metric("Uchwalone i podpisane", fmt_int(len(enacted)))
-m[2].metric("W toku", fmt_int(bills["is_open"].sum()))
+m[0].metric("Bills", fmt_int(len(bills)))
+m[1].metric("Passed and signed", fmt_int(len(enacted)))
+m[2].metric("In progress", fmt_int(bills["is_open"].sum()))
 m[3].metric(
-    "Mediana dni od wpływu do podpisu",
+    "Median days to signature",
     fmt_int(enacted["days_total"].median()),
-    help="days_total ustaw uchwalonych i podpisanych.",
+    help="From receipt to signature, bills passed and signed (days_total).",
 )
 
-st.subheader("Gdzie są projekty")
+st.subheader("Where the bills are")
 stages = (
     bills.group_by("current_stage", "stage_label")
     .len("bills")
@@ -151,20 +151,20 @@ show(
             title=None,
             axis=alt.Axis(labelLimit=300, labelOverlap=False),
         ),
-        x=alt.X("bills:Q", title="Projekty"),
+        x=alt.X("bills:Q", title="Bills"),
         tooltip=[
-            alt.Tooltip("stage_label:N", title="Etap"),
-            alt.Tooltip("bills:Q", title="Projekty"),
+            alt.Tooltip("stage_label:N", title="Stage"),
+            alt.Tooltip("bills:Q", title="Bills"),
         ],
     )
     .properties(height=rows_height(len(stages)))
 )
 data_view(stages.select("stage_label", "bills"))
 
-st.subheader("Los projektów według wnioskodawcy")
+st.subheader("Fate of the bills by applicant")
 st.caption(
-    "Udział projektów każdego wnioskodawcy, które weszły w życie, są w toku albo odpadły; "
-    "w nawiasie liczba projektów."
+    "Share of each applicant's bills that were enacted, are in progress or fell; the number of bills "
+    "in brackets."
 )
 outcome_order = list(OUTCOMES)
 fate = (
@@ -204,7 +204,7 @@ show(
         x=alt.X(
             "bills:Q",
             stack="normalize",
-            title="Udział projektów",
+            title="Share of bills",
             axis=alt.Axis(format="%"),
         ),
         color=alt.Color(
@@ -214,10 +214,10 @@ show(
         ),
         order=alt.Order("outcome_order:Q"),
         tooltip=[
-            alt.Tooltip("initiator_label:N", title="Wnioskodawca"),
-            alt.Tooltip("outcome_label:N", title="Wynik"),
-            alt.Tooltip("bills:Q", title="Projekty"),
-            alt.Tooltip("initiator_bills:Q", title="Wszystkie projekty wnioskodawcy"),
+            alt.Tooltip("initiator_label:N", title="Applicant"),
+            alt.Tooltip("outcome_label:N", title="Outcome"),
+            alt.Tooltip("bills:Q", title="Bills"),
+            alt.Tooltip("initiator_bills:Q", title="All bills of the applicant"),
         ],
     )
     .properties(height=rows_height(len(initiator_order), legend_room=LEGEND_TOP_ROOM))
@@ -231,15 +231,15 @@ data_view(
     )
 )
 
-st.subheader("Jak długo to trwa")
+st.subheader("How long it takes")
 DURATIONS = {
-    "days_receipt_to_referral": "wpływ → skierowanie do I czytania",
-    "days_referral_to_first_reading": "skierowanie → I czytanie",
-    "days_in_committee": "I czytanie → sprawozdanie komisji",
-    "days_report_to_third_reading": "sprawozdanie → III czytanie",
-    "days_in_senate": "w Senacie",
-    "days_at_president": "u Prezydenta",
-    "days_total": "wpływ → podpis (całość)",
+    "days_receipt_to_referral": "receipt → referral to first reading",
+    "days_referral_to_first_reading": "referral → first reading",
+    "days_in_committee": "first reading → committee report",
+    "days_report_to_third_reading": "report → third reading",
+    "days_in_senate": "in the Senate",
+    "days_at_president": "with the President",
+    "days_total": "receipt → signature (total)",
 }
 durations = (
     bills.select("initiator_label", *DURATIONS)
@@ -259,16 +259,16 @@ base = alt.Chart(durations).encode(
     y=alt.Y("phase_label:N", sort=order, title=None, axis=alt.Axis(labelLimit=300))
 )
 tooltip = [
-    alt.Tooltip("phase_label:N", title="Etap"),
-    alt.Tooltip("median:Q", title="Mediana dni"),
-    alt.Tooltip("q1:Q", title="1. kwartyl"),
-    alt.Tooltip("q3:Q", title="3. kwartyl"),
-    alt.Tooltip("bills:Q", title="Projekty"),
+    alt.Tooltip("phase_label:N", title="Stage"),
+    alt.Tooltip("median:Q", title="Median days"),
+    alt.Tooltip("q1:Q", title="1st quartile"),
+    alt.Tooltip("q3:Q", title="3rd quartile"),
+    alt.Tooltip("bills:Q", title="Bills"),
 ]
 show(
     (
         base.mark_rule(color=series_color(), strokeWidth=2).encode(
-            x=alt.X("q1:Q", title="Dni (mediana i rozstęp międzykwartylowy)"),
+            x=alt.X("q1:Q", title="Days (median and interquartile range)"),
             x2="q3:Q",
             tooltip=tooltip,
         )
@@ -279,26 +279,26 @@ show(
 )
 data_view(durations.select("phase_label", "median", "q1", "q3", "bills"))
 
-st.subheader("Głosowanie końcowe: linie klubów")
+st.subheader("Final vote: the lines of the clubs")
 lines = query(
     """
     select club, line, count(*) as bills
     from (
-        select unnest(final_vote_clubs_for) as club, 'za' as line from marts.obt_sejm__legislative_process where term = $1
+        select unnest(final_vote_clubs_for) as club, 'for' as line from marts.obt_sejm__legislative_process where term = $1
         union all
-        select unnest(final_vote_clubs_against), 'przeciw' from marts.obt_sejm__legislative_process where term = $1
+        select unnest(final_vote_clubs_against), 'against' from marts.obt_sejm__legislative_process where term = $1
         union all
-        select unnest(final_vote_clubs_abstained), 'wstrzymał się' from marts.obt_sejm__legislative_process where term = $1
+        select unnest(final_vote_clubs_abstained), 'abstained' from marts.obt_sejm__legislative_process where term = $1
         union all
-        select unnest(final_vote_clubs_split), 'bez linii' from marts.obt_sejm__legislative_process where term = $1
+        select unnest(final_vote_clubs_split), 'no line' from marts.obt_sejm__legislative_process where term = $1
     )
     group by all
     """,
     [term],
 )
 st.caption(
-    "Linia klubu w III czytaniu wszystkich projektów kadencji (większość obecnych członków). "
-    "Filtr wnioskodawcy nie dotyczy tego wykresu."
+    "The club's line in the third reading of all bills of the term (majority of the members present). "
+    "`niez.` stands for deputies outside any club. The applicant filter does not apply to this chart."
 )
 if not lines.is_empty():
     big = (
@@ -320,40 +320,40 @@ if not lines.is_empty():
             x=alt.X(
                 "bills:Q",
                 stack="normalize",
-                title="Udział głosowań końcowych",
+                title="Share of final votes",
                 axis=alt.Axis(format="%"),
             ),
             # Diverging: for (blue) vs against (red), neutral greys between.
             color=alt.Color(
                 "line:N",
                 scale=alt.Scale(
-                    domain=["za", "wstrzymał się", "bez linii", "przeciw"],
+                    domain=["for", "abstained", "no line", "against"],
                     range=["#257de0", "#c2c2c2", "#8a8a8a", "#ec4647"],
                 ),
                 legend=legend_top(),
             ),
             order=alt.Order("line_order:Q"),
             tooltip=[
-                alt.Tooltip("club:N", title="Klub"),
-                alt.Tooltip("line:N", title="Linia"),
-                alt.Tooltip("bills:Q", title="Projekty"),
+                alt.Tooltip("club:N", title="Club"),
+                alt.Tooltip("line:N", title="Line"),
+                alt.Tooltip("bills:Q", title="Bills"),
             ],
         )
         .transform_calculate(
-            line_order="indexof(['za', 'wstrzymał się', 'bez linii', 'przeciw'], datum.line)"
+            line_order="indexof(['for', 'abstained', 'no line', 'against'], datum.line)"
         )
         .properties(height=rows_height(len(big), legend_room=LEGEND_TOP_ROOM))
     )
     data_view(lines.pivot(on="line", index="club", values="bills").fill_null(0))
 
-st.subheader("Zamrażarka: projekty, nad którymi Sejm nie pracuje")
+st.subheader("The freezer: bills the Sejm is not working on")
 frozen_after = bills["frozen_after_days"][0]
 st.caption(
-    f"Projekt mrożony ma numer druku, nie doszedł do II czytania, a Sejm od co najmniej "
-    f"{frozen_after} dni nic z nim nie zrobił. Za pracę Sejmu liczą się skierowania, czytania, "
-    "głosowania, sprawozdania, posiedzenia komisji z tym drukiem w porządku obrad i opinie "
-    "samorządów. Stanowisko rządu się nie liczy. "
-    f"Próg {frozen_after} dni, czyli około pół roku, to arbitralny wybór."
+    "A frozen bill has a print number, has not reached the second reading, and the Sejm has done "
+    f"nothing with it for at least {frozen_after} days. Work of the Sejm means referrals, readings, "
+    "votings, reports, committee meetings with the print on the agenda and opinions of local "
+    "governments. The government's position does not count. "
+    f"The threshold of {frozen_after} days, about half a year, is an arbitrary choice."
 )
 
 waiting = bills.filter(pl.col("is_open")).with_columns(
@@ -369,22 +369,22 @@ sponsored = bills.filter(
     pl.col("initiator").is_in(list(SIDES)) & pl.col("print_number").is_not_null()
 ).with_columns(
     pl.col("initiator").replace_strict(SIDES, default=None).alias("side"),
-    # A bill of both sides belongs to no club, so "mieszane" is the same in both groupings.
+    # A bill of both sides belongs to no club, so "mixed" is the same in both groupings.
     pl.when(pl.col("initiator") == "deputies_mixed")
-    .then(pl.lit("mieszane"))
-    .otherwise(pl.col("sponsor_main_club_id").fill_null("remis klubów"))
+    .then(pl.lit("mixed"))
+    .otherwise(pl.col("sponsor_main_club_id").fill_null("tie between clubs"))
     .alias("club"),
 )
 
 if sponsored.is_empty():
     st.info(
-        "Podział na koalicję, opozycję i kluby dotyczy tylko projektów poselskich z drukiem, "
-        "a w wybranych danych takich nie ma."
+        "The split into coalition, opposition and clubs covers only deputies' bills with a print, "
+        "and the chosen data has none."
     )
 else:
     by_club = (
-        st.radio("Grupuj według", ["Koalicja / opozycja", "Klub"], horizontal=True)
-        == "Klub"
+        st.radio("Group by", ["Coalition / opposition", "Club"], horizontal=True)
+        == "Club"
     )
     group = "club" if by_club else "side"
     coalition = query(
@@ -413,8 +413,8 @@ else:
         )
         # Coalition first; the sides in their fixed order, the clubs by the number of bills.
         .sort(
-            pl.col(group).is_in(["koalicja", *coalition]).not_(),
-            pl.col(group) == "mieszane",
+            pl.col(group).is_in(["coalition", *coalition]).not_(),
+            pl.col(group) == "mixed",
             -pl.col("bills").cast(pl.Int64),
             group,
         )
@@ -424,47 +424,46 @@ else:
         hide_index=True,
         width="stretch",
         column_config={
-            group: "Klub" if by_club else "Wnioskodawcy",
+            group: "Club" if by_club else "Sponsors",
             "bills": st.column_config.NumberColumn(
-                "Projekty", help="Projekty poselskie z numerem druku."
+                "Bills", help="Deputies' bills with a print number."
             ),
             "waiting": st.column_config.NumberColumn(
-                "Stoją", help="W toku, przed II czytaniem."
+                "Waiting", help="In progress, before the second reading."
             ),
             "frozen": st.column_config.NumberColumn(
-                "Mrożone teraz",
-                help=f"Sejm nie pracuje nad nimi od co najmniej {frozen_after} dni.",
+                "Frozen now",
+                help=f"The Sejm has not worked on them for at least {frozen_after} days.",
             ),
             "frozen_pct": st.column_config.NumberColumn(
-                "Teraz, %", format="percent", help="Mrożone teraz / wszystkie projekty."
+                "Now, %", format="percent", help="Frozen now / all bills."
             ),
             "unfrozen": st.column_config.NumberColumn(
-                "Wcześniej",
+                "Earlier",
                 help=(
-                    f"Miały przed II czytaniem przerwę co najmniej {frozen_after} dni, ale już "
-                    "się skończyła: Sejm wrócił do projektu albo projekt wycofano."
+                    f"Had a break of at least {frozen_after} days before the second reading, but it is over: "
+                    "the Sejm returned to the bill or the bill was withdrawn."
                 ),
             ),
             "old_enough": st.column_config.NumberColumn(
-                f"Mają {frozen_after} dni",
+                f"{frozen_after}+ days old",
                 help=(
-                    f"Wpłynęły co najmniej {frozen_after} dni temu. Młodszy projekt nie mógł "
-                    "jeszcze zostać zamrożony."
+                    f"Received at least {frozen_after} days ago. A younger bill cannot have been frozen yet."
                 ),
             ),
             "ever_frozen_pct": st.column_config.NumberColumn(
-                "Choć raz, %",
+                "Ever, %",
                 format="percent",
                 help=(
-                    "Mrożone choć raz: (mrożone teraz + wcześniej) / projekty, które mają co "
-                    f"najmniej {frozen_after} dni."
+                    "Frozen at least once: (frozen now + earlier) / bills at least "
+                    f"{frozen_after} days old."
                 ),
             ),
             **{
                 panel: st.column_config.NumberColumn(
-                    f"Mediana: {short}",
+                    f"Median: {short}",
                     format="%.0f",
-                    help=f"Dni bez pracy Sejmu, mediana projektów na etapie: {panel}.",
+                    help=f"Median days without work of the Sejm, bills at the stage: {panel}.",
                 )
                 for panel, short in zip(FREEZER_PANELS, PANEL_MEDIANS, strict=True)
             },
@@ -473,11 +472,11 @@ else:
 
     example = summary.filter(pl.col("old_enough") > 0).head(1).to_dicts()
     st.caption(
-        "„Choć raz” łączy projekty mrożone teraz i te, które były mrożone wcześniej, ale Sejm do "
-        "nich wrócił. To odsetek projektów, które mają już co najmniej "
-        f"{frozen_after} dni, bo młodszy nie mógł jeszcze zostać zamrożony."
+        "“Ever” puts together the bills frozen now and those that were frozen earlier but the Sejm "
+        f"returned to. It is a share of the bills at least {frozen_after} days old, because a younger "
+        "one cannot have been frozen yet."
         + "".join(
-            f" Przykład, {row[group]}: ({row['frozen']} teraz + {row['unfrozen']} wcześniej) "
+            f" Example, {row[group]}: ({row['frozen']} now + {row['unfrozen']} earlier) "
             f"/ {row['old_enough']} = {row['ever_frozen_pct']:.0%}."
             for row in example
         )
@@ -489,18 +488,19 @@ else:
         & pl.col("print_number").is_null()
     ).height
     st.caption(
-        "Kropka to projekt, który nadal stoi, gruba kreska to mediana grupy, linia "
-        f"przerywana to próg {frozen_after} dni, w nawiasie liczba projektów. Projekty, które "
-        "ruszyły, znikają z wykresu, więc o traktowaniu klubów więcej mówi kolumna „Choć raz”."
+        "A dot is a bill still waiting, the thick tick is the median of the group, the dashed line is "
+        f"the threshold of {frozen_after} days, the number of bills is in brackets. Bills that moved "
+        "on leave the chart, so the column “Ever” says more about how the clubs are treated."
         + (
-            " Klub projektu to ten, którego posłowie złożyli najwięcej podpisów; przy równej "
-            "liczbie to „remis klubów”. „Mieszane” podpisali posłowie koalicji i opozycji."
+            " The club of a bill is the one whose deputies gave the most signatures; an equal number is "
+            "a “tie between clubs”. “Mixed” bills were signed by deputies of the coalition and the "
+            "opposition."
             if by_club
             else ""
         )
         + (
-            f" Bez {fmt_int(no_print)} projektów poselskich czekających na druk: ich "
-            "wnioskodawców poznajemy dopiero z druku."
+            f" Without {fmt_int(no_print)} deputies' bills awaiting a print: their sponsors are known only "
+            "from the print."
             if no_print
             else ""
         )
@@ -519,7 +519,7 @@ else:
     longest = max(dots["days_without_sejm_work"].to_list(), default=frozen_after)
     days = alt.X(
         "days_without_sejm_work:Q",
-        title="Dni bez pracy Sejmu",
+        title="Days without work of the Sejm",
         # one scale for all panels, so that they compare
         scale=alt.Scale(domain=[0, longest], nice=True),
         axis=alt.Axis(tickCount=10),
@@ -564,35 +564,34 @@ else:
                         legend=legend_top() if by_club else None,
                     ),
                     tooltip=[
-                        alt.Tooltip("print_number:N", title="Druk"),
-                        alt.Tooltip("title:N", title="Tytuł"),
+                        alt.Tooltip("print_number:N", title="Print"),
+                        alt.Tooltip("title:N", title="Title"),
+                        alt.Tooltip("sponsor_clubs_list:N", title="Sponsors' clubs"),
                         alt.Tooltip(
-                            "sponsor_clubs_list:N", title="Kluby wnioskodawców"
-                        ),
-                        alt.Tooltip(
-                            "days_without_sejm_work:Q", title="Dni bez pracy Sejmu"
+                            "days_without_sejm_work:Q",
+                            title="Days without work of the Sejm",
                         ),
                         alt.Tooltip(
                             "last_sejm_work_date:T",
-                            title="Ostatnia praca Sejmu",
-                            format="%d.%m.%Y",
+                            title="Last work of the Sejm",
+                            format="%-d %b %Y",
                         ),
-                        alt.Tooltip("last_sejm_work_type:N", title="Rodzaj"),
+                        alt.Tooltip("last_sejm_work_type:N", title="Kind of work"),
                     ],
                 )
                 + base.mark_tick(color=ink_color(), thickness=3, size=34).encode(
                     x=alt.X("median(days_without_sejm_work):Q"),
                     tooltip=[
-                        alt.Tooltip("row:N", title="Grupa"),
+                        alt.Tooltip("row:N", title="Group"),
                         alt.Tooltip(
-                            "median(days_without_sejm_work):Q", title="Mediana dni"
+                            "median(days_without_sejm_work):Q", title="Median days"
                         ),
                     ],
                 )
                 + alt.Chart(pl.DataFrame({"days": [frozen_after]}))
                 .mark_rule(color=ink_color(), strokeDash=[6, 4], strokeWidth=1.5)
                 .encode(
-                    x="days:Q", tooltip=alt.Tooltip("days:Q", title="Próg mrożenia")
+                    x="days:Q", tooltip=alt.Tooltip("days:Q", title="Freezer threshold")
                 )
             ).properties(
                 # taller rows than a bar's: each holds five lanes of dots
@@ -601,7 +600,7 @@ else:
         )
 
 bills = bills.with_columns(pl.col("print_number").fill_null("–"))
-st.markdown("**Projekty przed II czytaniem**")
+st.markdown("**Bills before the second reading**")
 st.dataframe(
     waiting.filter(
         pl.col("panel").is_not_null() | (pl.col("current_stage") == "awaiting_print")
@@ -614,16 +613,16 @@ st.dataframe(
         "initiator_label",
         # Who signed is known from the print; the other applicants have no clubs at all.
         pl.when(pl.col("applicant_type") != "DEPUTIES")
-        .then(pl.lit("nie dotyczy"))
+        .then(pl.lit("not applicable"))
         .when(pl.col("sponsor_clubs_count") > 0)
         .then(pl.col("sponsor_clubs_list"))
         .when(pl.col("initiator") == "deputies_unaffiliated")
-        .then(pl.lit("niezrzeszeni"))
-        .otherwise(pl.lit("brak danych"))
+        .then(pl.lit("unaffiliated"))
+        .otherwise(pl.lit("unknown"))
         .alias("sponsor_clubs_list"),
         "stage_label",
         pl.col("is_frozen")
-        .replace_strict({True: "tak", False: "nie"}, default="bez druku")
+        .replace_strict({True: "yes", False: "no"}, default="no print")
         .alias("is_frozen"),
         "last_sejm_work_date",
         "last_sejm_work_type",
@@ -633,29 +632,29 @@ st.dataframe(
     hide_index=True,
     width="stretch",
     column_config={
-        "print_number": "Druk",
-        "title": st.column_config.TextColumn("Tytuł", width="medium"),
-        "initiator_label": "Wnioskodawca",
+        "print_number": "Print",
+        "title": st.column_config.TextColumn("Title", width="medium"),
+        "initiator_label": "Applicant",
         "sponsor_clubs_list": st.column_config.TextColumn(
-            "Kluby wnioskodawców",
+            "Sponsors' clubs",
             help=(
-                "Brak danych: projekt poselski bez druku, podpisy poznajemy dopiero z druku. "
-                "Nie dotyczy: projektu nie złożyli posłowie."
+                "Unknown: a deputies' bill without a print, the signatures are known only from the print. "
+                "Not applicable: the bill was not submitted by deputies."
             ),
         ),
-        "stage_label": "Etap",
-        "days_without_sejm_work": st.column_config.NumberColumn("Dni bez pracy"),
-        "is_frozen": "Mrożony",
+        "stage_label": "Stage",
+        "days_without_sejm_work": st.column_config.NumberColumn("Days without work"),
+        "is_frozen": "Frozen",
         "last_sejm_work_date": st.column_config.DateColumn(
-            "Ostatnia praca Sejmu", format="DD.MM.YYYY"
+            "Last work of the Sejm", format="D MMM YYYY"
         ),
-        "last_sejm_work_type": "Rodzaj",
-        "receipt_date": st.column_config.DateColumn("Wpływ", format="DD.MM.YYYY"),
-        "committees_list": "Komisje",
+        "last_sejm_work_type": "Kind of work",
+        "receipt_date": st.column_config.DateColumn("Received", format="D MMM YYYY"),
+        "committees_list": "Committees",
     },
 )
 
-with st.expander("Wszystkie projekty"):
+with st.expander("All bills"):
     st.dataframe(
         bills.select(
             "print_number",
@@ -671,16 +670,18 @@ with st.expander("Wszystkie projekty"):
         hide_index=True,
         width="stretch",
         column_config={
-            "print_number": "Druk",
-            "title": st.column_config.TextColumn("Tytuł", width="large"),
-            "initiator_label": "Wnioskodawca",
-            "stage_label": "Etap",
-            "outcome_label": "Wynik",
-            "receipt_date": st.column_config.DateColumn("Wpływ", format="DD.MM.YYYY"),
-            "lifecycle_end_date": st.column_config.DateColumn(
-                "Koniec", format="DD.MM.YYYY"
+            "print_number": "Print",
+            "title": st.column_config.TextColumn("Title", width="large"),
+            "initiator_label": "Applicant",
+            "stage_label": "Stage",
+            "outcome_label": "Outcome",
+            "receipt_date": st.column_config.DateColumn(
+                "Received", format="D MMM YYYY"
             ),
-            "days_total": "Dni",
+            "lifecycle_end_date": st.column_config.DateColumn(
+                "End", format="D MMM YYYY"
+            ),
+            "days_total": "Days",
             "eli": "ELI",
         },
     )

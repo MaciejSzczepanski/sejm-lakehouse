@@ -27,7 +27,7 @@ def _lake() -> duckdb.DuckDBPyConnection:
     return connect_lake(read_only=True)
 
 
-@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner="Zapytanie do hurtowni…")
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner="Querying the warehouse…")
 def query(sql: str, params: Sequence | None = None) -> pl.DataFrame:
     """Run SQL against the lake and return a polars frame.
 
@@ -59,7 +59,7 @@ def _plain_numbers(df: pl.DataFrame) -> pl.DataFrame:
 
 # --- clubs -----------------------------------------------------------------------------
 
-OTHER_CLUBS = "Inne"
+OTHER_CLUBS = "Other"
 
 # Categorical slots of the reference palette (dataviz skill, validated light and dark).
 _SLOTS_LIGHT = [
@@ -146,7 +146,7 @@ def club_shapes(clubs: Iterable[str]) -> alt.Scale:
 
 
 # Sides of the Sejm: each takes the colour of its largest club, bills signed by both a third.
-_SIDE_SLOTS = {"koalicja": 1, "opozycja": 0, "mieszane": 2}
+_SIDE_SLOTS = {"coalition": 1, "opposition": 0, "mixed": 2}
 
 
 def side_scale() -> alt.Scale:
@@ -184,61 +184,6 @@ def surface_color() -> str:
     return "#191919" if _is_dark() else "#ffffff"
 
 
-# Polish number and date formatting in Vega (1 000,5 and "sty 2024" instead of 1,000.5 and
-# "Jan 2024").
-_PL_LOCALE = {
-    "number": {
-        "decimal": ",",
-        "thousands": "\u00a0",
-        "grouping": [3],
-        "currency": ["", " zł"],
-    },
-    "time": {
-        "dateTime": "%A, %e %B %Y, %X",
-        "date": "%d.%m.%Y",
-        "time": "%H:%M:%S",
-        "periods": ["AM", "PM"],
-        "days": [
-            "niedziela",
-            "poniedziałek",
-            "wtorek",
-            "środa",
-            "czwartek",
-            "piątek",
-            "sobota",
-        ],
-        "shortDays": ["nie", "pon", "wto", "śro", "czw", "pią", "sob"],
-        "months": [
-            "styczeń",
-            "luty",
-            "marzec",
-            "kwiecień",
-            "maj",
-            "czerwiec",
-            "lipiec",
-            "sierpień",
-            "wrzesień",
-            "październik",
-            "listopad",
-            "grudzień",
-        ],
-        "shortMonths": [
-            "sty",
-            "lut",
-            "mar",
-            "kwi",
-            "maj",
-            "cze",
-            "lip",
-            "sie",
-            "wrz",
-            "paź",
-            "lis",
-            "gru",
-        ],
-    },
-}
-
 # Streamlit draws charts with autosize "fit": the height given to a chart includes its
 # axes and legend, so a chart of n bars needs room for them on top of the rows.
 ROW_HEIGHT = 28
@@ -271,8 +216,8 @@ def legend_top() -> alt.Legend:
 
 
 def show(chart: ChartType) -> None:
-    """Render an Altair chart full width, with Polish number formats."""
-    st.altair_chart(chart.configure(locale=_PL_LOCALE), width="stretch")
+    """Render an Altair chart full width."""
+    st.altair_chart(chart, width="stretch")
 
 
 # --- filters ---------------------------------------------------------------------------
@@ -292,18 +237,18 @@ def term_filter(available: Sequence[int] | None = None) -> int:
     """
     terms = [t for t in _terms() if available is None or t in available]
     if not terms:
-        st.warning("Brak danych w hurtowni dla żadnej kadencji.")
+        st.warning("The warehouse has no data for any term.")
         st.stop()
     current = st.session_state.get("term")
     index = terms.index(current) if current in terms else 0
     term = st.sidebar.selectbox(
-        "Kadencja", terms, index=index, format_func=lambda t: f"{t}. kadencja"
+        "Term of the Sejm", terms, index=index, format_func=lambda t: f"Term {t}"
     )
     if current is None or current in terms or term != terms[index]:
         st.session_state["term"] = term
     if current is not None and current not in terms:
         st.sidebar.caption(
-            f"Ta strona ma dane tylko z kadencji: {', '.join(map(str, terms))}."
+            f"This page only has data for term {', '.join(map(str, terms))}."
         )
     return term
 
@@ -311,22 +256,22 @@ def term_filter(available: Sequence[int] | None = None) -> int:
 # The four ways a club's line in a voting is read (fct_sejm__club_voting_lines):
 # (column stem, suffix) -> label.
 LINE_KINDS: dict[tuple[str, str], str] = {
-    ("majority", "_wo_absent"): "większość obecnych członków klubu",
-    ("majority", ""): "większość wszystkich członków (nieobecni się liczą)",
-    ("most_votes", "_wo_absent"): "najczęstsza opcja wśród obecnych",
-    ("most_votes", ""): "najczęstsza opcja (nieobecni się liczą)",
+    ("majority", "_wo_absent"): "majority of the members present",
+    ("majority", ""): "majority of all members (absentees count)",
+    ("most_votes", "_wo_absent"): "most common choice of those present",
+    ("most_votes", ""): "most common choice (absentees count)",
 }
 
 
 def line_kind_filter(container: DeltaGenerator) -> tuple[str, str]:
     """Definition of a club's line; returns (stem, suffix) for building column names."""
     return container.selectbox(
-        "Linia klubu",
+        "Club line",
         list(LINE_KINDS),
         format_func=LINE_KINDS.__getitem__,
         help=(
-            "Jak wyznaczyć stanowisko klubu w głosowaniu. Głosowanie, w którym żadna opcja "
-            "nie spełnia warunku, nie ma linii i nie wchodzi do mianownika."
+            "How a club's position in a voting is worked out. A voting in which no choice meets "
+            "the condition has no line and is left out of the denominator."
         ),
     )
 
@@ -334,15 +279,15 @@ def line_kind_filter(container: DeltaGenerator) -> tuple[str, str]:
 # --- small helpers ---------------------------------------------------------------------
 
 
-def data_view(df: pl.DataFrame, label: str = "Dane") -> None:
+def data_view(df: pl.DataFrame, label: str = "Data") -> None:
     """Table view of a chart: every value readable without the tooltip."""
     with st.expander(label):
         st.dataframe(df, hide_index=True, width="stretch")
 
 
 def fmt_int(value) -> str:
-    return "–" if value is None else f"{value:,.0f}".replace(",", " ")
+    return "–" if value is None else f"{value:,.0f}"
 
 
 def fmt_pct(value, digits: int = 1) -> str:
-    return "–" if value is None else f"{value * 100:.{digits}f}%".replace(".", ",")
+    return "–" if value is None else f"{value * 100:.{digits}f}%"

@@ -23,11 +23,12 @@ term = term_filter(
     ].to_list()
 )
 
-st.title("Okrzyki z sali")
+st.title("Interjections")
 st.caption(
-    "Uwagi stenografów w wystąpieniach (`obt_sejm__statement_interjections`, "
-    "`agg_sejm__deputy_pair_interjections`, `agg_sejm__presiding_officer_interjections`): kto, "
-    "komu i co wtrącił. Kluby są z dnia posiedzenia."
+    "Stenographers' notes in the statements (`obt_sejm__statement_interjections`, "
+    "`agg_sejm__deputy_pair_interjections`, `agg_sejm__presiding_officer_interjections`): who called "
+    "out what, and to whom. Clubs are those of the day of the sitting, `niez.` stands for deputies "
+    "outside any club."
 )
 
 bounds = query(
@@ -35,40 +36,40 @@ bounds = query(
     [term],
 ).row(0)
 date_from, date_to = st.slider(
-    "Okres", min_value=bounds[0], max_value=bounds[1], value=bounds, format="MM.YYYY"
+    "Period", min_value=bounds[0], max_value=bounds[1], value=bounds, format="MMM YYYY"
 )
 params = [term, date_from, date_to]
 
-st.subheader("Który klub przerywa któremu")
+st.subheader("Which club interrupts which")
 MEASURES = {
-    "ratio": "względem oczekiwanej",
-    "share": "udział w okrzykach klubu",
-    "count": "liczba okrzyków",
+    "ratio": "vs expected",
+    "share": "share of the club's interjections",
+    "count": "number of interjections",
 }
 c1, c2, c3 = st.columns([3, 2, 2])
 measure = c1.radio(
-    "Miara",
+    "Measure",
     list(MEASURES),
     format_func=MEASURES.get,
     horizontal=True,
     help=(
-        "Względem oczekiwanej: ile razy częściej klub z wiersza przerywa klubowi z kolumny, niż "
-        "wynikałoby z tego, ile w ogóle przerywa i ile w ogóle przerywa się klubowi z kolumny - "
-        "wielkość i aktywność obu klubów się znosi. Udział: jaka część okrzyków klubu z wiersza "
-        "trafia w klub z kolumny (wiersz sumuje się do 100%). Liczba: same okrzyki, kolor w skali "
-        "logarytmicznej."
+        "Vs expected: how many times more often the club in the row interrupts the club in the "
+        "column than would follow from how much the first interrupts and the second is interrupted "
+        "overall, so the size and activity of both cancel out. Share: what part of the row club's "
+        "interjections is aimed at the column club (a row adds up to 100%). Number: the interjections "
+        "themselves, coloured on a logarithmic scale."
     ),
 )
 speeches_only = c2.toggle(
-    "Tylko w wystąpieniach",
+    "Only in statements",
     value=True,
     help=(
-        "Bez okrzyków w turach prowadzącego obrady i w zapisie przebiegu obrad (wypowiedź 0). "
-        "Marszałek i wicemarszałkowie słyszą wiele okrzyków, gdy prowadzą obrady - te okrzyki "
-        "nie są skierowane do ich klubu."
+        "Without the interjections in the presiding officer's turns and in the record of the "
+        "proceedings (statement 0). The Marshal and Deputy Marshals hear many interjections while "
+        "presiding, and those are not aimed at their club."
     ),
 )
-show_values = c3.toggle("Wartości w polach", value=True)
+show_values = c3.toggle("Values in the cells", value=True)
 speech_filter = (
     "and interrupted_is_statement_speaker and not is_proceedings_record"
     if speeches_only
@@ -111,7 +112,7 @@ sizes = query(
 )
 
 if matrix.is_empty():
-    st.info("Brak okrzyków w tym okresie.")
+    st.info("No interjections in this period.")
     st.stop()
 
 # Coalition first, then the opposition, each by size; 'niez.' and clubs without a size last.
@@ -136,16 +137,16 @@ activity = (
 )
 all_clubs = activity["club"].to_list()
 clubs = st.multiselect(
-    "Kluby",
+    "Clubs",
     all_clubs,
     default=activity.filter(pl.col("interjections") >= 150)["club"].to_list(),
-    help="Domyślnie kluby z co najmniej 150 okrzykami (wydanymi i usłyszanymi razem).",
+    help="By default the clubs with at least 150 interjections (made and heard together).",
 )
 coalition = set(sizes.filter(pl.col("is_coalition"))["club"].to_list())
 st.caption(
-    "Kolejność: najpierw kluby koalicji ("
+    "Order: the coalition clubs first ("
     + ", ".join(c for c in clubs if c in coalition)
-    + "), potem pozostałe, każde według wielkości."
+    + "), then the others, each group by size."
 )
 
 cells = (
@@ -168,17 +169,14 @@ cells = (
     .with_columns((pl.col("interjections") / pl.col("expected")).alias("ratio"))
 )
 if cells.is_empty():
-    st.info("Wybierz kluby.")
+    st.info("Pick the clubs.")
     st.stop()
 
 MIN_EXPECTED = 5
 if measure == "ratio":
     cells = cells.filter(pl.col("expected") >= MIN_EXPECTED)
-    value, title = "ratio", "× oczekiwanej"
-    label = (
-        pl.col("ratio").round(1).cast(pl.String).str.replace(".", ",", literal=True)
-        + "×"
-    )
+    value, title = "ratio", "× expected"
+    label = pl.col("ratio").round(1).cast(pl.String) + "×"
     strong = pl.col("ratio").log(2).abs() >= 1.2
     scale = alt.Scale(
         type="log",
@@ -188,26 +186,26 @@ if measure == "ratio":
     )
     legend = alt.Legend(title=title, values=[0.25, 0.5, 1, 2, 4], format="~g")
     st.caption(
-        f"Czerwone: klub z wiersza przerywa klubowi z kolumny częściej, niż wynikałoby z "
-        f"aktywności obu stron (2× - dwa razy częściej); niebieskie: rzadziej. Puste pola: za "
-        f"mało okrzyków, by to ocenić (oczekiwana liczba poniżej {MIN_EXPECTED})."
+        "Red: the club in the row interrupts the club in the column more often than the activity of "
+        "both would suggest (2× means twice as often); blue: less often. Empty cells: too few "
+        f"interjections to tell (expected number below {MIN_EXPECTED})."
     )
 elif measure == "share":
-    value, title = "share", "Udział w okrzykach klubu"
+    value, title = "share", "Share of the club's interjections"
     label = (pl.col("share") * 100).round(0).cast(pl.Int64).cast(pl.String) + "%"
     strong = pl.col("share") >= 0.6 * pl.col("share").max()
     top_share = cells.select(pl.col("share").max()).item()
     scale = alt.Scale(scheme=SEQUENTIAL_SCHEME, domain=[0, top_share])
     legend = alt.Legend(title=title, format="%")
-    st.caption("Każdy wiersz sumuje się do 100%: kogo przerywa dany klub.")
+    st.caption("Each row adds up to 100%: whom the club interrupts.")
 else:
-    value, title = "interjections", "Okrzyki"
+    value, title = "interjections", "Interjections"
     label = pl.col("interjections").map_elements(fmt_int, return_dtype=pl.String)
     strong = pl.col("interjections").log() >= 0.7 * pl.col("interjections").max().log()
     scale = alt.Scale(type="log", scheme=SEQUENTIAL_SCHEME)
     legend = alt.Legend(title=title)
     st.caption(
-        "Skala logarytmiczna: każdy kolejny odcień to kilka razy więcej okrzyków."
+        "Logarithmic scale: each next shade is several times more interjections."
     )
 cells = cells.with_columns(label.alias("label"), strong.alias("strong"))
 
@@ -215,25 +213,25 @@ order = [c for c in all_clubs if c in clubs]
 x = alt.X(
     "interrupted_club:N",
     sort=order,
-    title="Przerywany (klub, któremu przerywają)",
+    title="Interrupted club",
     axis=alt.Axis(labelAngle=-40, orient="top", labelOverlap=False),
 )
 y = alt.Y(
     "interjector_club:N",
     sort=order,
-    title="Przerywający",
+    title="Interrupting club",
     axis=alt.Axis(labelOverlap=False),
 )
 base = alt.Chart(cells).encode(
     x=x,
     y=y,
     tooltip=[
-        alt.Tooltip("interjector_club:N", title="Przerywający"),
-        alt.Tooltip("interrupted_club:N", title="Przerywany"),
-        alt.Tooltip("interjections:Q", title="Okrzyki", format=",d"),
-        alt.Tooltip("expected:Q", title="Oczekiwana liczba", format=",.0f"),
-        alt.Tooltip("ratio:Q", title="× oczekiwanej", format=".2f"),
-        alt.Tooltip("share:Q", title="Udział w okrzykach klubu", format=".1%"),
+        alt.Tooltip("interjector_club:N", title="Interrupting"),
+        alt.Tooltip("interrupted_club:N", title="Interrupted"),
+        alt.Tooltip("interjections:Q", title="Interjections", format=",d"),
+        alt.Tooltip("expected:Q", title="Expected number", format=",.0f"),
+        alt.Tooltip("ratio:Q", title="× expected", format=".2f"),
+        alt.Tooltip("share:Q", title="Share of the club's interjections", format=".1%"),
     ],
 )
 heat = base.mark_rect(stroke=surface_color(), strokeWidth=2).encode(
@@ -252,10 +250,10 @@ data_view(
         "interjector_club",
         *[c for c in order if c in cells["interrupted_club"].to_list()],
     ),
-    f"Dane ({MEASURES[measure]})",
+    f"Data ({MEASURES[measure]})",
 )
 
-st.subheader("Z poprawką na wielkość klubu")
+st.subheader("Adjusted for the size of the club")
 left, right = st.columns(2)
 given = (
     matrix.filter(pl.col("interjector_club").is_in(clubs))
@@ -310,46 +308,50 @@ def rate_bars(df: pl.DataFrame, title: str, tooltip: list) -> None:
             color=alt.Color(
                 "color_club:N", scale=club_scale(df["color_club"].unique()), legend=None
             ),
-            tooltip=[alt.Tooltip("club:N", title="Klub"), *tooltip],
+            tooltip=[alt.Tooltip("club:N", title="Club"), *tooltip],
         )
         .properties(height=rows_height(len(df)))
     )
 
 
 with left:
-    st.markdown("**Kto przerywa:** okrzyki na posła klubu na 10 dni posiedzeń")
+    st.markdown("**Who interrupts:** interjections per club member per 10 sitting days")
     rate_bars(
         given,
-        "Okrzyki na posła na 10 dni posiedzeń",
+        "Interjections per member per 10 sitting days",
         [
-            alt.Tooltip("rate:Q", title="Na posła na 10 dni", format=".2f"),
-            alt.Tooltip("interjections:Q", title="Okrzyki", format=",d"),
-            alt.Tooltip("avg_members:Q", title="Śr. liczba posłów", format=".0f"),
+            alt.Tooltip("rate:Q", title="Per member per 10 days", format=".2f"),
+            alt.Tooltip("interjections:Q", title="Interjections", format=",d"),
+            alt.Tooltip("avg_members:Q", title="Avg. members", format=".0f"),
         ],
     )
     data_view(
         given.select("club", "interjections", "avg_members", "member_days", "rate")
     )
 with right:
-    st.markdown("**Komu przerywają:** okrzyki posłów na 1000 słów wystąpień klubu")
+    st.markdown(
+        "**Who is interrupted:** deputies' interjections per 1,000 words of the club's statements"
+    )
     rate_bars(
         heard,
-        "Okrzyki na 1000 słów",
+        "Interjections per 1,000 words",
         [
-            alt.Tooltip("rate:Q", title="Na 1000 słów", format=".2f"),
-            alt.Tooltip("interjections:Q", title="Okrzyki", format=",d"),
-            alt.Tooltip("words:Q", title="Słowa wystąpień", format=",d"),
+            alt.Tooltip("rate:Q", title="Per 1,000 words", format=".2f"),
+            alt.Tooltip("interjections:Q", title="Interjections", format=",d"),
+            alt.Tooltip("words:Q", title="Words of statements", format=",d"),
         ],
     )
     data_view(heard.select("club", "interjections", "words", "rate"))
 st.caption(
-    "Kto przerywa: okrzyki jak w macierzy wyżej (z przełącznikiem „Tylko w wystąpieniach”), "
-    "podzielone przez sumę posłów klubu w dniach posiedzeń. Komu przerywają: zawsze tylko okrzyki "
-    "w wystąpieniach, bo mianownikiem są słowa wystąpień posłów klubu."
+    "Who interrupts: the interjections of the matrix above (with the switch “Only in statements”), "
+    "divided by the club's members summed over the sitting days. Who is interrupted: always only the "
+    "interjections in statements, because the denominator is the words of the club's statements."
 )
 
-st.subheader("Pary posłów, którzy przerywają sobie najczęściej")
-st.caption("Bez okrzyków w turach prowadzącego obrady - te są w następnej sekcji.")
+st.subheader("Pairs of deputies who interrupt each other the most")
+st.caption(
+    "Without the interjections in the presiding officer's turns - those are in the next section."
+)
 pairs = query(
     """
     select deputy_pair_key, any_value(deputy_pair_label) as pair,
@@ -372,23 +374,23 @@ st.dataframe(
     hide_index=True,
     width="stretch",
     column_config={
-        "pair": "Para (A – B)",
-        "a_clubs": "Klub A",
-        "b_clubs": "Klub B",
-        "interjections": st.column_config.NumberColumn("Okrzyki"),
+        "pair": "Pair (A – B)",
+        "a_clubs": "Club A",
+        "b_clubs": "Club B",
+        "interjections": st.column_config.NumberColumn("Interjections"),
         "a_to_b": st.column_config.NumberColumn("A → B"),
         "b_to_a": st.column_config.NumberColumn("B → A"),
-        "days": st.column_config.NumberColumn("Dni"),
-        "ever_same_club": "Ten sam klub",
+        "days": st.column_config.NumberColumn("Days"),
+        "ever_same_club": "Same club",
     },
 )
 
-st.subheader("Kto przerywa prowadzącemu obrady")
+st.subheader("Who interrupts the presiding officer")
 st.caption(
-    "Okrzyki w turach marszałka i wicemarszałków, gdy prowadzą obrady. Nie każdy jest do nich: "
-    "bywają odpowiedzi na pytanie albo uwagi do innych posłów. Liczby są bez poprawki na to, jak "
-    "długo kto prowadził obrady. Wtrąceń samego prowadzącego tu nie ma, bo stenogram zapisuje je "
-    "jako osobne wypowiedzi."
+    "Interjections in the turns of the Marshal and Deputy Marshals while they preside. Not every one "
+    "is aimed at them: some answer a question or address other deputies. The numbers are not adjusted "
+    "for how long each of them presided. What the presiding officers call out themselves is not here, "
+    "because the record notes it as separate statements."
 )
 left, right = st.columns(2)
 presiding_hecklers = query(
@@ -422,36 +424,36 @@ presiding_pairs = query(
     params,
 )
 with left:
-    st.markdown("**Łącznie:** wszystkim prowadzącym")
+    st.markdown("**In total:** all presiding officers")
     st.dataframe(
         presiding_hecklers.drop("interjector_deputy_id"),
         hide_index=True,
         width="stretch",
         column_config={
-            "name": "Poseł",
-            "clubs": "Klub(y)",
-            "interjections": st.column_config.NumberColumn("Okrzyki"),
-            "at_own_club": st.column_config.NumberColumn("Do własnego klubu"),
-            "days": st.column_config.NumberColumn("Dni"),
+            "name": "Deputy",
+            "clubs": "Club(s)",
+            "interjections": st.column_config.NumberColumn("Interjections"),
+            "at_own_club": st.column_config.NumberColumn("At own club"),
+            "days": st.column_config.NumberColumn("Days"),
         },
     )
 with right:
-    st.markdown("**5 najczęstszych par:** poseł → marszałek lub wicemarszałek")
+    st.markdown("**Top 5 pairs:** deputy → Marshal or Deputy Marshal")
     st.dataframe(
         presiding_pairs,
         hide_index=True,
         width="stretch",
         column_config={
-            "name": "Poseł",
-            "clubs": "Klub(y)",
-            "presiding": "Prowadzący",
-            "interjections": st.column_config.NumberColumn("Okrzyki"),
-            "days": st.column_config.NumberColumn("Dni"),
+            "name": "Deputy",
+            "clubs": "Club(s)",
+            "presiding": "Presiding",
+            "interjections": st.column_config.NumberColumn("Interjections"),
+            "days": st.column_config.NumberColumn("Days"),
         },
     )
 
-st.subheader("Najczęściej przerywający")
-st.caption("Bez okrzyków w turach prowadzącego obrady.")
+st.subheader("Who interrupts the most")
+st.caption("Without the interjections in the presiding officer's turns.")
 hecklers = query(
     """
     select interjector_deputy_id, any_value(interjector_name) as name,
@@ -475,25 +477,27 @@ st.dataframe(
     hide_index=True,
     width="stretch",
     column_config={
-        "name": "Poseł",
-        "clubs": "Klub(y)",
-        "interjections": st.column_config.NumberColumn("Okrzyki"),
-        "at_own_club": st.column_config.NumberColumn("Do własnego klubu"),
-        "tokens": st.column_config.NumberColumn("Słowa"),
-        "days": st.column_config.NumberColumn("Dni"),
+        "name": "Deputy",
+        "clubs": "Club(s)",
+        "interjections": st.column_config.NumberColumn("Interjections"),
+        "at_own_club": st.column_config.NumberColumn("At own club"),
+        "tokens": st.column_config.NumberColumn("Words"),
+        "days": st.column_config.NumberColumn("Days"),
     },
 )
 
-st.subheader("Przeszukaj okrzyki")
+st.subheader("Search the interjections")
 c1, c2 = st.columns([3, 1])
-phrase = c1.text_input("Fraza w treści okrzyku", placeholder="np. wstyd, kłamstwo")
+phrase = c1.text_input(
+    "Phrase in the interjection", placeholder="in Polish, e.g. wstyd, kłamstwo"
+)
 kind = c2.selectbox(
-    "Rodzaj",
+    "Kind",
     ["verbal", "reaction", "procedural"],
     format_func={
-        "verbal": "słowny",
-        "reaction": "reakcja sali",
-        "procedural": "proceduralny",
+        "verbal": "verbal",
+        "reaction": "reaction of the chamber",
+        "procedural": "procedural",
     }.__getitem__,
 )
 found = query(
@@ -509,18 +513,18 @@ found = query(
     """,
     [*params, kind, phrase or ""],
 )
-st.caption("Najnowsze 500 pasujących.")
+st.caption("The latest 500 matches.")
 st.dataframe(
     found,
     hide_index=True,
     width="stretch",
     column_config={
-        "sitting_date": st.column_config.DateColumn("Dzień", format="DD.MM.YYYY"),
-        "interjector_label": "Kto",
-        "interjector_club": "Klub kto",
-        "interrupted_label": "Komu",
-        "interrupted_club": "Klub komu",
-        "text": st.column_config.TextColumn("Treść", width="large"),
-        "agenda_title": st.column_config.TextColumn("Punkt porządku", width="medium"),
+        "sitting_date": st.column_config.DateColumn("Day", format="D MMM YYYY"),
+        "interjector_label": "Who",
+        "interjector_club": "Their club",
+        "interrupted_label": "To whom",
+        "interrupted_club": "Club of the interrupted",
+        "text": st.column_config.TextColumn("Text", width="large"),
+        "agenda_title": st.column_config.TextColumn("Agenda item", width="medium"),
     },
 )
