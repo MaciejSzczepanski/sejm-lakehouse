@@ -100,6 +100,12 @@ else:
     data_view(monthly.pivot(on="activity", index="month", values="n").sort("month"))
 
 st.subheader("Data freshness")
+st.caption(
+    "The latest event in each mart. Votings and statements come only with a sitting of the Sejm, so "
+    "a gap of a few weeks is normal."
+)
+# Dates of events, never as_of_date: that is the build date, so it stays fresh even when the
+# ingestion stops.
 freshness = query(
     """
     select 'obt_sejm__club_voting_comparison' as mart, 'last voting' as what, max(voted_date) as last_date
@@ -110,7 +116,7 @@ freshness = query(
     from marts.obt_sejm__inquiry where term = $1
     union all select 'obt_sejm__committee_sittings', 'last meeting with a record', max(meeting_date)
     from marts.obt_sejm__committee_sittings where term = $1
-    union all select 'obt_sejm__legislative_process', 'as of (as_of_date)', max(as_of_date)
+    union all select 'obt_sejm__legislative_process', 'last stage of a bill', max(last_activity_date)
     from marts.obt_sejm__legislative_process where term = $1
     """,
     [term],
