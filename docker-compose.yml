@@ -1,5 +1,7 @@
-# All configuration comes from ${ENV_FILE} (default .env.dev); run through `make`, which
-# passes the same file to --env-file so ${...} interpolation below sees it too.
+# The stack as it runs in production: code baked into the images, ports on 127.0.0.1 only.
+# `make` adds docker-compose.$(APP_ENV).yml on top: dev mounts the code from the host, prod
+# puts Caddy in front of the app. All configuration comes from ${ENV_FILE} (.env.$(APP_ENV));
+# make passes the same file to --env-file so ${...} interpolation below sees it too.
 
 # Inside the compose network every service reaches Postgres as postgres:5432; the
 # *_HOST/*_PORT values in the env file are for host-side tooling (localhost:PG_HOST_PORT).
@@ -12,9 +14,10 @@ x-pg-in-network: &pg-in-network
   DUCKLAKE_PG_PORT: "5432"
   DUCKLAKE_DATA_PATH: ${DUCKLAKE_DATA_PATH}
 
-# The DuckLake catalog stores absolute file paths, so the data directory is mounted at the
-# same absolute path it has on the host (DUCKLAKE_DATA_PATH): files written here and by
-# dbt/notebooks on the host then resolve the same way.
+# The DuckLake catalog keeps DUCKLAKE_DATA_PATH as the absolute root of the lake (file paths
+# are relative to it), so every client must see the data directory under that same path: it
+# is mounted here at the absolute path it has on the host, and files written here and by
+# dbt/notebooks on the host resolve the same way.
 x-lake-volume: &lake-volume ./data/ducklake:${DUCKLAKE_DATA_PATH:?set DUCKLAKE_DATA_PATH in the env file}
 
 # Services that write lake files run as the host user (the Makefile passes HOST_UID/HOST_GID),
@@ -24,10 +27,18 @@ x-host-user: &host-user "${HOST_UID:-1000}:${HOST_GID:-1000}"
 x-env-file: &env-file
   - ${ENV_FILE:-.env.dev}
 
+# Docker keeps container logs without a limit by default; on a server they fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-dagster-base: &dagster-base
   restart: unless-stopped
   env_file: *env-file
   environment: *pg-in-network
+  logging: *logging
   volumes:
     - ./data/dagster:/dagster_data
 
@@ -35,6 +46,7 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
+    logging: *logging
     # POSTGRES_USER/POSTGRES_PASSWORD (superuser) plus the DAGSTER_PG_*/DUCKLAKE_PG_* role and
     # database names the init script needs.
     env_file: *env-file
@@ -42,7 +54,7 @@ services:
       - ./data/postgres/pgdata:/var/lib/postgresql/data
       - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
     ports:
-      - "${PG_HOST_PORT:-5455}:5432"
+      - "127.0.0.1:${PG_HOST_PORT:-5455}:5432"
     healthcheck:
       # Over TCP: during initdb the temporary server listens on the socket only, so a
       # socket check could report "ready" before the init scripts have finished.
@@ -60,16 +72,10 @@ services:
       dockerfile: orchestration/docker/code-server.Dockerfile
     restart: "no"
     user: *host-user
-    environment:
-      <<: *pg-in-network
-      # src/ is bind-mounted from the host; don't leave __pycache__ there.
-      PYTHONDONTWRITEBYTECODE: "1"
     command: [ "python", "-m", "sejm.lake.migrate", "upgrade" ]
     healthcheck:
       disable: true
     volumes:
-      # Host src/ so fresh migrations run without rebuilding the image.
-      - ./src:/app/src
       - *lake-volume
     depends_on:
       postgres:
@@ -83,26 +89,19 @@ services:
     user: *host-user
     environment:
       <<: *pg-in-network
-      # src/ and orchestration/ are bind-mounted from the host; don't leave __pycache__ there.
-      PYTHONDONTWRITEBYTECODE: "1"
-      # Same for transform/: manifest, per-run target dirs, packages and logs go to
-      # container-local /tmp/dbt instead (wiped on container recreate, re-parsed on load).
+      # dbt's manifest, per-run target dirs, packages and logs go to container-local /tmp/dbt,
+      # out of transform/ (the host's working tree in dev): wiped on container recreate,
+      # re-parsed on the first load.
       DBT_TARGET_PATH: /tmp/dbt/target
       DBT_PACKAGES_INSTALL_PATH: /tmp/dbt/dbt_packages
       DBT_LOG_PATH: /tmp/dbt/logs
       DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
-      # 1 (dev): every "Reload definitions" in the UI re-parses transform/, so new models
-      # show up without `make dbt-reload`. Off by default - prod parses once per container.
-      DBT_PARSE_ON_LOAD: ${DBT_PARSE_ON_LOAD:-0}
       # Landing zone of downloaded source files (src/utils/landing.py). Tables keep paths
       # relative to it, so unlike the lake it need not sit at the host's absolute path.
       LANDING_PATH: /landing
     volumes:
       # Repeated from dagster-base: a service-level volumes list replaces the anchor's.
       - ./data/dagster:/dagster_data
-      - ./src:/app/src
-      - ./orchestration:/app/orchestration
-      - ./transform:/app/transform
       - *lake-volume
       - ./data/landing:/landing
     expose:
@@ -113,6 +112,7 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Dagster's UI has no login: reach it through an SSH tunnel on a server.
   dagster-webserver:
     <<: *dagster-base
     build:
@@ -120,7 +120,7 @@ services:
       dockerfile: orchestration/docker/dagster.Dockerfile
     command: [ "dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", "/app/orchestration/workspace.yaml" ]
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -146,6 +146,7 @@ services:
       context: .
       dockerfile: app/Dockerfile
     restart: unless-stopped
+    logging: *logging
     # Only the catalog connection, not the whole env file: the app needs no other secret.
     environment:
       DUCKLAKE_PG_HOST: postgres
@@ -154,16 +155,11 @@ services:
       DUCKLAKE_PG_USERNAME: ${DUCKLAKE_PG_USERNAME:?set DUCKLAKE_PG_USERNAME in the env file}
       DUCKLAKE_PG_PASSWORD: ${DUCKLAKE_PG_PASSWORD:?set DUCKLAKE_PG_PASSWORD in the env file}
       DUCKLAKE_DATA_PATH: ${DUCKLAKE_DATA_PATH}
-      # src/ and app/ are bind-mounted from the host; don't leave __pycache__ there.
-      PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      # Host code, read-only: Streamlit picks up changes without a rebuild.
-      - ./src:/app/src:ro
-      - ./app:/app/app:ro
       # The lake at the path the catalog records (see x-lake-volume), read-only here.
       - ./data/ducklake:${DUCKLAKE_DATA_PATH}:ro
     ports:
-      - "${APP_HOST_PORT:-8502}:8501"
+      - "127.0.0.1:${APP_HOST_PORT:-8502}:8501"
     depends_on:
       postgres:
         condition: service_healthy

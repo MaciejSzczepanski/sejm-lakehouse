@@ -33,6 +33,11 @@ COPY orchestration/ ./orchestration/
 COPY transform/ ./transform/
 RUN uv sync --frozen --group orchestration
 
+# The container runs as the host user, and outside dev (where the host's transform/ is
+# mounted over this one) the first load of the code location runs `dbt deps`, which writes
+# package-lock.yml and dagster-dbt's lock file into the project directory.
+RUN chmod -R a+rwX /app/transform
+
 # The project is not installed as a package (tool.uv.package = false), so put src/ on the path
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH=/app/src \

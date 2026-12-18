@@ -6,8 +6,10 @@ Every process opens its own in-memory DuckDB and attaches the lake as `lake`, so
 processes (Dagster run workers, the code server, dbt, a notebook) can read and write at once -
 DuckLake retries a commit that conflicts with a concurrent one.
 
-The catalog records absolute file paths, so DUCKLAKE_DATA_PATH must point at the same
-directory, under the same path, for every client (docker-compose.yml mounts it that way).
+The catalog keeps DUCKLAKE_DATA_PATH as the absolute root of the lake and file paths relative
+to it, so every client must see the same directory under the same path (docker-compose.yml
+mounts it that way). Moving the lake means moving the files and that one path, the data_path
+row of the catalog's ducklake_metadata table.
 """
 
 import os
@@ -44,7 +46,7 @@ def data_path() -> str:
     path = os.environ["DUCKLAKE_DATA_PATH"]
     if not os.path.isabs(path):
         raise ValueError(
-            f"DUCKLAKE_DATA_PATH must be absolute (the catalog stores file paths): {path!r}"
+            f"DUCKLAKE_DATA_PATH must be absolute (the catalog keeps it as the lake root): {path!r}"
         )
     return path.rstrip("/") + "/"
 

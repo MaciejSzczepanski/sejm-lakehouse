@@ -1,17 +1,21 @@
 # Stack, lake migrations and database dumps. `make` (or `make help`) lists the targets.
-# Every target reads its configuration from ENV_FILE, e.g. `make up ENV_FILE=.env.prod`.
+# APP_ENV picks the environment: its env file (.env.$(APP_ENV)) and its compose overlay
+# (docker-compose.$(APP_ENV).yml), e.g. `make up APP_ENV=prod`.
 #
 # Warehouse data is DuckLake: Parquet files under data/ducklake (DUCKLAKE_DATA_PATH) plus a
 # catalog in the `ducklake` Postgres database. Postgres also holds Dagster's instance storage.
 
-ENV_FILE ?= .env.dev
+APP_ENV  ?= dev
+ENV_FILE ?= .env.$(APP_ENV)
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 COMPOSE  := ENV_FILE=$(ENV_FILE) HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
-            docker compose --env-file $(ENV_FILE)
+            docker compose --env-file $(ENV_FILE) \
+            -f docker-compose.yml -f docker-compose.$(APP_ENV).yml
 MIGRATE  := $(COMPOSE) run --rm migrate python -m sejm.lake.migrate
-# Host-side tools (dbt, lake-sql) use the local venv against the published
-# Postgres port; the env file's DUCKLAKE_PG_HOST/PORT are the host-side values.
+# Host-side tools (dbt, lake-sql, app) use the local venv against the published
+# Postgres port; the env file's DUCKLAKE_PG_HOST/PORT are the host-side values. They are for
+# dev: a server has no uv, and there dbt runs only through Dagster.
 HOST_PY  := PYTHONPATH=src uv run --env-file $(ENV_FILE) python
 DBT      := DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run --env-file $(ENV_FILE) dbt
 
@@ -50,6 +54,7 @@ help: ## Show this help: targets, variables and examples
 		/^[a-z][a-zA-Z_-]*:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@printf "\n\033[1mVariables\033[0m\n"
 	@printf "  \033[33m%-14s\033[0m %s\n" \
+		"APP_ENV" "dev|prod: env file and compose overlay (current: $(APP_ENV))" \
 		"ENV_FILE" "env file with the configuration (current: $(ENV_FILE))" \
 		"DB" "database: $(subst $(space),|,$(DATABASES)); db-dump and db-reset also take all (default)" \
 		"MSG" "message for db-revision" \

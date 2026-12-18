@@ -23,8 +23,8 @@ RUN mkdir -p "$HOME" \
     done \
     && chmod -R a+rwX "$HOME"
 
-# The lake connection (src/utils/db.py) and the app itself. docker-compose.yml bind-mounts
-# both over these, so code changes show up without a rebuild.
+# The lake connection (src/utils/db.py) and the app itself. In dev, docker-compose.dev.yml
+# mounts the host's over these, so code changes show up without a rebuild.
 COPY src/utils/ ./src/utils/
 COPY app/ ./app/
 

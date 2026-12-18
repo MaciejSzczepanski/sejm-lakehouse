@@ -1,0 +1,26 @@
+# Production on top of docker-compose.yml (`make ... APP_ENV=prod`): Caddy in front of the app
+# is the only service open to the internet. Dagster and Postgres stay on 127.0.0.1.
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in the env file}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account: lost on every recreate, they would run into
+      # Let's Encrypt's rate limits.
+      - ./data/caddy:/data
+    depends_on:
+      app:
+        condition: service_healthy

@@ -9,8 +9,8 @@ seed-paths: ["seeds"]
 snapshot-paths: ["snapshots"]
 analysis-paths: ["analyses"]
 
-# The Dagster code server points these outside the bind-mounted project (see docker-compose.yml),
-# so files it creates as root never land in the host working tree.
+# The Dagster code server points this into container-local /tmp/dbt (see docker-compose.yml),
+# so what it installs never lands in the host working tree, which dev mounts over the project.
 packages-install-path: "{{ env_var('DBT_PACKAGES_INSTALL_PATH', 'dbt_packages') }}"
 
 clean-targets:
