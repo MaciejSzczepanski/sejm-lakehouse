@@ -12,7 +12,8 @@
   tools: dbt runs there only through Dagster.
 - `make dbt` bypasses Dagster's `dbt` pool: check that no build is running first.
 - After changing the logic of an incremental model, rebuild it and what follows it with
-  `--full-refresh`; otherwise the old rows stay, without an error.
+  `--full-refresh`; otherwise the old rows stay, without an error. In prod: materialize them in
+  Dagster with the run config `full_refresh: true`, and say so in the commit body.
 
 ## Style
 

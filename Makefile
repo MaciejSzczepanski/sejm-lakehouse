@@ -15,7 +15,8 @@ COMPOSE  := ENV_FILE=$(ENV_FILE) HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
 MIGRATE  := $(COMPOSE) run --rm migrate python -m sejm.lake.migrate
 # Host-side tools (dbt, lake-sql, app) use the local venv against the published
 # Postgres port; the env file's DUCKLAKE_PG_HOST/PORT are the host-side values. They are for
-# dev: a server has no uv, and there dbt runs only through Dagster.
+# dev: a server has no uv, and there dbt runs only through Dagster (full_refresh in the run
+# config rebuilds incremental models).
 HOST_PY  := PYTHONPATH=src uv run --env-file $(ENV_FILE) python
 DBT      := DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run --env-file $(ENV_FILE) dbt
 
