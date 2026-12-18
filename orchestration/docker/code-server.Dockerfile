@@ -10,9 +10,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-pol \
     && rm -rf /var/lib/apt/lists/*
 
-# Install dependencies first (cached layer, independent of source changes)
+# Install dependencies first (cached layer, independent of source changes). uv's download
+# cache lives in a BuildKit cache mount, shared with the other images: a uv.lock change
+# downloads only what changed, and the cache stays out of the image.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --group orchestration
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-install-project --group orchestration
 
 # docker-compose.yml runs this image as the host user, which has no home directory here.
 # DuckDB keeps extensions under $HOME/.duckdb, so give it a world-writable home with the
@@ -31,7 +34,8 @@ RUN mkdir -p "$HOME" \
 COPY src/ ./src/
 COPY orchestration/ ./orchestration/
 COPY transform/ ./transform/
-RUN uv sync --frozen --group orchestration
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --group orchestration
 
 # The container runs as the host user, and outside dev (where the host's transform/ is
 # mounted over this one) the first load of the code location runs `dbt deps`, which writes
