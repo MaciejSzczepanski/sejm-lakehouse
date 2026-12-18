@@ -1,0 +1,5 @@
+# The public face of the stack: HTTPS on APP_DOMAIN, with a Let's Encrypt certificate Caddy
+# gets and renews by itself (kept in data/caddy), proxied to the Streamlit app.
+{$APP_DOMAIN} {
+	reverse_proxy app:8501
+}

@@ -1,0 +1,40 @@
+# Lint, tests and a load of the Dagster definitions, on every push to main and every pull
+# request. No image build: a broken Dockerfile shows up when prod is updated, and `make up`
+# builds before it recreates anything, so the running stack stays as it was.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Every uv command fails if uv.lock is out of date with pyproject.toml.
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      # Python comes from .python-version.
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --all-groups
+      - name: lint
+        run: make lint
+      - name: test
+        run: make test
+      # Loading the definitions runs their own checks (orchestration/definitions.py) and,
+      # on the way, `dbt deps` and `dbt parse`, which validates the dbt project. The profile
+      # needs its variables to render, but parsing connects to no database.
+      - name: load the Dagster definitions
+        env:
+          PYTHONPATH: src
+          DUCKLAKE_PG_DB: ci
+          DUCKLAKE_PG_USERNAME: ci
+          DUCKLAKE_PG_PASSWORD: ci
+          DUCKLAKE_DATA_PATH: /tmp/lake
+        run: uv run dagster definitions validate -m orchestration.definitions

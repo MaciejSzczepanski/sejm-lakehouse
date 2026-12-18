@@ -1,0 +1,34 @@
+# Development on top of docker-compose.yml (`make` adds it when APP_ENV=dev, the default):
+# the code is mounted from the host, so an edit reaches the next run without a rebuild.
+# Compose merges volumes by target path, so these lists only add to the base ones.
+
+x-no-pycache: &no-pycache
+  # The code is the host's working tree; don't leave __pycache__ there.
+  PYTHONDONTWRITEBYTECODE: "1"
+
+services:
+  migrate:
+    environment:
+      <<: *no-pycache
+    volumes:
+      # Fresh migrations run without rebuilding the image.
+      - ./src:/app/src
+
+  orchestration-code:
+    environment:
+      <<: *no-pycache
+      # Every "Reload definitions" in the UI re-parses transform/, so new models show up
+      # without `make dbt-reload`. Prod parses once per container.
+      DBT_PARSE_ON_LOAD: "1"
+    volumes:
+      - ./src:/app/src
+      - ./orchestration:/app/orchestration
+      - ./transform:/app/transform
+
+  app:
+    environment:
+      <<: *no-pycache
+    volumes:
+      # Read-only: Streamlit picks up changes without a rebuild.
+      - ./src:/app/src:ro
+      - ./app:/app/app:ro

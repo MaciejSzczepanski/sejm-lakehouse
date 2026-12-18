@@ -82,6 +82,14 @@ class SejmDbtTranslator(DagsterDbtTranslator):
         return dbt_resource_props["schema"]
 
 
+class DbtBuildConfig(dg.Config):
+    """After the logic of an incremental model changes, materialize it and what follows it
+    with full_refresh: true - an ordinary build keeps the old rows. Through Dagster, unlike
+    `make dbt --full-refresh`, it waits for the dbt pool and works where the host has no dbt."""
+
+    full_refresh: bool = False
+
+
 @dbt_assets(
     manifest=sejm_dbt_project.manifest_path,
     project=sejm_dbt_project,
@@ -89,5 +97,8 @@ class SejmDbtTranslator(DagsterDbtTranslator):
     # One build at a time (dagster.yaml > concurrency): two would write the same tables.
     pool="dbt",
 )
-def sejm_dbt_models(context: dg.AssetExecutionContext, dbt: DbtCliResource):
-    yield from dbt.cli(["build"], context=context).stream()
+def sejm_dbt_models(
+    context: dg.AssetExecutionContext, dbt: DbtCliResource, config: DbtBuildConfig
+):
+    args = ["build", "--full-refresh"] if config.full_refresh else ["build"]
+    yield from dbt.cli(args, context=context).stream()
