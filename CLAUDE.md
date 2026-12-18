@@ -2,7 +2,8 @@
 
 ## Working here
 
-- Check changes with `make test` and `make lint`. Run dbt through make, with a selection:
+- Check changes with `make test` and `make lint`; CI (`.github/workflows/ci.yml`) runs both and
+  loads the Dagster definitions. Run dbt through make, with a selection:
   `make dbt ARGS="build -s stg_sejm__prints+"`.
 - Query the lake with `echo "from marts.obt_sejm__inquiry limit 5;" | make -s lake-sql`.
 - The local stack is the development one (`APP_ENV=dev`: `.env.dev`, `docker-compose.dev.yml`).
