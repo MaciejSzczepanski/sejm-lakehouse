@@ -28,6 +28,7 @@ DB               ?= all
 DBT_DOCS_PORT    ?= 8081
 APP_PORT         ?= 8503
 APP_ADDRESS      ?= 127.0.0.1
+REF              ?= origin/main
 space            := $(subst ,, )
 # Maps DB=ducklake|dagster onto the <DB>_PG_* variables of the env file.
 DB_PREFIX        = $(shell echo $(DB) | tr a-z A-Z)_PG
@@ -41,7 +42,7 @@ define confirm
 endef
 
 .DEFAULT_GOAL := help
-.PHONY: help env-check data-perms up down build logs ps \
+.PHONY: help env-check data-perms up down build logs ps deploy \
         db-bootstrap db-upgrade db-revision db-current db-history \
         lake-sql \
         db-dump db-restore psql db-reset db-wipe _require-single-db dbt dbt-serve dbt-reload app test lint hooks
@@ -66,7 +67,8 @@ help: ## Show this help: targets, variables and examples
 		"APP_ADDRESS" "address app listens on (current: $(APP_ADDRESS); 0.0.0.0 for the network)" \
 		"BACKUP_DIR" "where db-dump writes (current: $(BACKUP_DIR))" \
 		"SERVICE" "single service for logs" \
-		"YES" "YES=1 skips the confirmation of db-reset/db-wipe"
+		"YES" "YES=1 skips the confirmation of db-reset/db-wipe" \
+		"REF" "commit or ref for deploy (current: $(REF))"
 	@printf "\n\033[1mExamples\033[0m\n"
 	@printf "  %s\n" \
 		"make up" \
@@ -79,6 +81,7 @@ help: ## Show this help: targets, variables and examples
 		"make db-restore DB=dagster FILE=backups/dagster_20261026_120000.dump" \
 		"make psql DB=dagster" \
 		"make logs SERVICE=migrate" \
+		"make deploy APP_ENV=prod" \
 		"make db-reset DB=ducklake"
 	@echo
 
@@ -101,7 +104,8 @@ data-perms:
 ##@ Stack
 
 up: env-check data-perms ## Build and start the stack (applies pending lake migrations first)
-	$(COMPOSE) up -d --build
+	@# --wait fails when a service does not become healthy, so a broken deploy shows up red.
+	$(COMPOSE) up -d --build --wait --wait-timeout 300
 
 down: env-check ## Stop and remove the containers
 	$(COMPOSE) down
@@ -114,6 +118,19 @@ logs: env-check ## Follow logs (SERVICE=<name> for one service)
 
 ps: env-check ## Container status
 	$(COMPOSE) ps -a
+
+# CI runs this on the server for every green commit on main (scripts/ci-deploy.sh).
+deploy: env-check ## Server only: check out REF, build, wait for Dagster's runs, restart
+	@[ "$(APP_ENV)" = prod ] || { echo "deploy moves the checkout to REF: run it on the server, APP_ENV=prod"; exit 1; }
+	git fetch --quiet origin
+	git checkout --quiet --detach $(REF)
+	@git log -1 --format='deploying %h %s'
+	@# The build comes before the wait: the stack keeps running meanwhile, and the recreate
+	@# that follows the wait takes seconds, so a run that starts in between is unlikely.
+	$(MAKE) build
+	@if [ -n "$$($(COMPOSE) ps -q --status running dagster-daemon)" ]; then \
+		$(COMPOSE) exec -T dagster-daemon python - < scripts/wait_for_idle.py; fi
+	$(MAKE) up
 
 ##@ Lake (DuckLake warehouse)
 

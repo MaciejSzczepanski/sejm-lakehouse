@@ -10,7 +10,8 @@
   Host commands write to the same lake as the containers, and the code is mounted into them, so
   even an uncommitted edit reaches the next run.
 - Production runs on a server (`APP_ENV=prod`) with the code baked into the images and no host
-  tools: dbt runs there only through Dagster.
+  tools: dbt runs there only through Dagster. Every push to main that passes CI is deployed
+  there (`make deploy`, after Dagster's runs in progress finish).
 - `make dbt` bypasses Dagster's `dbt` pool: check that no build is running first.
 - After changing the logic of an incremental model, rebuild it and what follows it with
   `--full-refresh`; otherwise the old rows stay, without an error. In prod: materialize them in

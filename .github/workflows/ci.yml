@@ -1,6 +1,7 @@
 # Lint, tests and a load of the Dagster definitions, on every push to main and every pull
-# request. No image build: a broken Dockerfile shows up when prod is updated, and `make up`
-# builds before it recreates anything, so the running stack stays as it was.
+# request; a push to main that passes them is deployed. No image build here: a broken
+# Dockerfile fails the deploy, which builds before it recreates anything, so the running stack
+# stays as it was.
 name: ci
 
 on:
@@ -38,3 +39,32 @@ jobs:
           DUCKLAKE_PG_PASSWORD: ci
           DUCKLAKE_DATA_PATH: /tmp/lake
         run: uv run dagster definitions validate -m orchestration.definitions
+
+  # The server checks out this commit and restarts the stack on it once Dagster's runs in
+  # progress finish (`make deploy`). Its key can do nothing else (scripts/ci-deploy.sh).
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The secrets are repository secrets: an environment that only main may use needs GitHub
+    # Pro on a private repo. Pull requests from forks get no secrets either way.
+    # One deploy at a time. A newer commit waits instead of cancelling the one in progress;
+    # of several waiting, only the newest runs.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    # The build, the wait for runs (it gives up after an hour) and the restart.
+    timeout-minutes: 80
+    steps:
+      - name: deploy over ssh
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ServerAliveInterval=60 \
+            "deploy@$VPS_HOST" "$GITHUB_SHA"
