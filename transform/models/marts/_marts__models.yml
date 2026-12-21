@@ -1146,7 +1146,8 @@ models:
       - name: recipient_details
         description: >
           JSON array with each recipient's name, the day the inquiry was sent to it and the
-          answer's delay: [{name, sent, answerDelayedDays}].
+          answer's delay: [{name, sent, answerDelayedDays}]. The delay is counted on as_of_date,
+          not the API's value of the day of the load.
       - name: body_text
         description: Text of the inquiry without its header, a paragraph per line; NULL while the API has no body.
       - name: char_count
@@ -1254,7 +1255,14 @@ models:
           Days from sent_date to the first answer. Negative for a handful of inquiries answered
           before the day the API says they were sent.
       - name: answer_delayed_days
-        description: Days the answer is overdue, as the API gives it.
+        description: >
+          Days the answer is overdue on as_of_date: past the 21 days from the day the inquiry was
+          sent, the most among the recipients. A recipient who answered or still has time counts as
+          0, and so does an inquiry closed without an answer, unless it was closed before the 21
+          days passed: the API doesn't tell. When only some of the recipients answered in time,
+          the others count as 0 until the inquiry changes in the API.
+      - name: as_of_date
+        description: Build date; the delays are counted to it.
       - name: is_repeated
         description: >
           The author asked again, not satisfied with the answer (ponowna interpelacja); NULL for
