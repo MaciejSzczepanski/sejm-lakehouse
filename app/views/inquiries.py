@@ -6,7 +6,6 @@ from common import (
     data_view,
     fmt_int,
     fmt_pct,
-    fold_club,
     query,
     show,
     term_filter,
@@ -21,6 +20,7 @@ MART_KIND = {
     "interpellations": "interpellation",
     "written_questions": "written_question",
 }
+PANELS_PER_ROW = 3
 
 term = term_filter(
     query("select distinct term from marts.obt_sejm__inquiry")["term"].to_list()
@@ -43,48 +43,83 @@ per_member = f3.toggle(
 count_col = f"{kind}_unique_count" if unique_only else f"{kind}_count"
 kind_filter = "" if kind == "inquiries" else f"and kind = '{MART_KIND[kind]}'"
 
-daily = query(
+monthly = query(
     f"""
-    select date_trunc('month', date)::date as month, club_id,
-           sum({count_col}) as n, avg(members_count) as members
+    select date_trunc('month', date)::date as month, club_id as club,
+           sum({count_col}) as n, avg(members_count) as members,
+           sum({count_col}) / avg(members_count) as per_member
     from marts.agg_sejm__club_daily_inquiries
     where term = $1
     group by all
+    order by month
     """,
     [term],
 )
-monthly = (
-    daily.with_columns(fold_club("club_id").alias("club"))
-    .group_by("month", "club")
-    .agg(pl.col("n").sum(), pl.col("members").sum())
-    .with_columns((pl.col("n") / pl.col("members")).alias("per_member"))
-    .sort("month")
-)
 measure = "per_member" if per_member else "n"
-measure_title = "Per club member" if per_member else "Count"
+measure_title = "per club member" if per_member else "in total"
 
 st.subheader("Month by month")
+# by size, not by the number of inquiries: the order then does not depend on the filters above
+largest = (
+    monthly.group_by("club")
+    .agg(pl.col("members").sum())
+    .sort(["members", "club"], descending=[True, False])["club"]
+    .to_list()
+)
+picked = st.multiselect(
+    "Clubs", largest, default=largest[:6], key=f"inquiries_trend_clubs_{term}"
+)
+trend = monthly.filter(pl.col("club").is_in(picked))
 st.caption(
-    "An inquiry filed jointly by deputies of several clubs counts in each of them. Smaller clubs and "
-    "deputies outside any club (`niez.`) are put together as “Other”."
+    f"Inquiries filed in a month, {measure_title}: one club in each panel, the other chosen ones in "
+    "grey, all on the same scale. By default the six clubs with the most members over the term; "
+    "`niez.` are the deputies outside any club. An inquiry filed jointly by deputies of several clubs "
+    "counts in each of them. In a small club one active deputy changes the number per member visibly, "
+    "and its peaks flatten the other panels."
 )
-base = alt.Chart(monthly).encode(
-    x=alt.X("month:T", title=None, axis=alt.Axis(format="%b %Y")),
-    y=alt.Y(f"{measure}:Q", title=measure_title),
-    color=alt.Color("club:N", scale=club_scale(monthly["club"].unique()), title="Club"),
-    tooltip=[
-        alt.Tooltip("club:N", title="Club"),
-        alt.Tooltip("month:T", title="Month", format="%b %Y"),
-        alt.Tooltip("n:Q", title="Count", format=",d"),
-        alt.Tooltip("per_member:Q", title="Per member", format=".2f"),
-    ],
-)
-show(
-    (base.mark_line(strokeWidth=2) + base.mark_point(size=30, filled=True)).properties(
-        height=320
+
+
+def club_panel(club: str) -> alt.LayerChart:
+    """The line of one club over the lines of the other chosen ones.
+
+    Every panel draws all of them, which is also what keeps the axes of the panels the same.
+    """
+    x = alt.X("month:T", title=None, axis=alt.Axis(format="%Y", tickCount="year"))
+    y = alt.Y(f"{measure}:Q", title=None, axis=alt.Axis(tickCount=4))
+    others = (
+        alt.Chart(trend.filter(pl.col("club") != club))
+        .mark_line(strokeWidth=1, color="#9c9c9c", opacity=0.4)
+        .encode(x=x, y=y, detail="club:N")
     )
-)
-data_view(monthly.pivot(on="club", index="month", values=measure).sort("month"))
+    base = alt.Chart(trend.filter(pl.col("club") == club)).encode(x=x)
+    line = base.mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=20)).encode(
+        y=y, color=alt.Color("club:N", scale=club_scale([club]), legend=None)
+    )
+    # invisible, as high as the panel: the points are too small to aim at
+    hover = base.mark_rule(strokeWidth=8, opacity=0).encode(
+        tooltip=[
+            alt.Tooltip("club:N", title="Club"),
+            alt.Tooltip("month:T", title="Month", format="%b %Y"),
+            alt.Tooltip("n:Q", title="Count", format=",d"),
+            alt.Tooltip("per_member:Q", title="Per member", format=".2f"),
+            alt.Tooltip("members:Q", title="Avg. members", format=".1f"),
+        ]
+    )
+    return (others + line + hover).properties(
+        title=alt.Title(club, anchor="start", offset=6), height=210
+    )
+
+
+if trend.is_empty():
+    st.info("Pick the clubs to compare.")
+else:
+    panels = [c for c in largest if c in picked]
+    for i in range(0, len(panels), PANELS_PER_ROW):
+        row = panels[i : i + PANELS_PER_ROW]
+        for col, club in zip(st.columns(PANELS_PER_ROW), row):
+            with col:
+                show(club_panel(club))
+    data_view(trend.pivot(on="club", index="month", values=measure).sort("month"))
 
 st.subheader("Clubs over the whole term")
 clubs = query(
