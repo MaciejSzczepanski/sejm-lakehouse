@@ -1247,8 +1247,8 @@ models:
         data_tests: [not_null]
       - name: edit_words
         description: >
-          Words changed relative to the original, a repeated change counted once; NULL when not
-          a copy.
+          Words changed relative to the original, names and numbers included, a repeated change
+          counted once; NULL when not a copy.
       - name: max_similarity
         description: >
           Highest cosine similarity to another inquiry of the author of the same kind and day;

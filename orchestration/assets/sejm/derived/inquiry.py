@@ -5,6 +5,7 @@ from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import DuckLakeResource
 from sejm.derived.inquiry_duplicates import (
     DEFAULT_MAX_EDIT_WORDS,
+    DEFAULT_MAX_PLAIN_WORDS,
     DEFAULT_SIMILARITY_THRESHOLD,
     GROUP_KEYS,
     find_inquiry_duplicates,
@@ -21,8 +22,10 @@ _RAW_SOURCES: dict[InquiryDocKind, str] = {
 class InquiryDuplicatesConfig(dg.Config):
     # Cosine pre-filter: only pairs at or above it are diffed word by word.
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD
-    # A copy differs from its original by at most this many words (distinct edits).
+    # A copy differs from its original by at most this many words (distinct edits)...
     max_edit_words: int = DEFAULT_MAX_EDIT_WORDS
+    # ...or by at most this many without names, numbers and changed endings.
+    max_plain_words: int = DEFAULT_MAX_PLAIN_WORDS
 
 
 def _load_bodies(
@@ -110,8 +113,9 @@ def inquiry_duplicates(
     lake: DuckLakeResource,
 ) -> pl.DataFrame | None:
     """Near-duplicate flags per (inquiry, author): same deputy, same receipt date, title + body
-    differing from the original by at most `max_edit_words` words. Interpellations and written
-    questions are compared separately."""
+    differing from the original by at most `max_edit_words` words, or `max_plain_words` without
+    names, numbers and changed endings. Interpellations and written questions are compared
+    separately."""
     term = int(context.partition_key)
 
     # One kind at a time, so only one corpus of parsed texts is held in memory.
@@ -126,6 +130,7 @@ def inquiry_duplicates(
             kind,
             similarity_threshold=config.similarity_threshold,
             max_edit_words=config.max_edit_words,
+            max_plain_words=config.max_plain_words,
         )
         compared_groups = (
             flagged.filter(pl.col("max_similarity").is_not_null())
@@ -147,6 +152,7 @@ def inquiry_duplicates(
         {
             "similarity_threshold": config.similarity_threshold,
             "max_edit_words": config.max_edit_words,
+            "max_plain_words": config.max_plain_words,
             "duplicate_share": int(result["is_duplicate"].sum()) / result.height,
         }
     )

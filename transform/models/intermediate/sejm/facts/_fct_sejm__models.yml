@@ -754,8 +754,8 @@ models:
           are no copies, NULL when not compared yet.
       - name: duplicate_edit_words
         description: >
-          Words changed relative to the original, a repeated change counted once; NULL when not
-          a copy.
+          Words changed relative to the original, names and numbers included, a repeated change
+          counted once; NULL when not a copy.
       - name: is_inquiry_row
         description: One row per inquiry (its first author).
         data_tests: [not_null]

@@ -19,7 +19,7 @@ An inquiry is a copy when all three things are true:
 
 1. **The same deputy** filed it **on the same day** as another inquiry. We use the receipt date.
 2. Both inquiries are **of the same kind**. We do not compare interpellations with written questions.
-3. The text (title and body) is **almost the same**: only a few words are different.
+3. The text (title and body) is **almost the same**: only a few words are different, or only names, numbers and word endings.
 
 Inquiries from different days or from different deputies are never copies of each other.
 
@@ -41,9 +41,12 @@ This score is not enough on its own. Inquiries with the same long introduction (
 
 For the pairs that are left, we check **how many words must change** to turn one text into the other. The same change in many places counts once. If "Lelis" changes to "Somianka" in five paragraphs, that is one change, not five.
 
-An inquiry is a copy when it differs from the original by **4 words or fewer**.
+An inquiry is a copy when one of these is true:
 
-Example: inquiries 816 and 832 from the deputy with id 243 differ only in these words:
+- it differs from the original by **4 words or fewer**;
+- it differs by **2 words or fewer when we skip names, numbers and word endings**. The words that are left are called **plain words**.
+
+Example of the first limit: inquiries 816 and 832 from the deputy with id 243 differ only in these words:
 
 | in inquiry 816 | in inquiry 832 | what it is |
 |---|---|---|
@@ -51,7 +54,22 @@ Example: inquiries 816 and 832 from the deputy with id 243 differ only in these 
 | ostrołęckim | wyszkowskim | name of the county |
 | kanalizacji sanitarnej | kanalizacyjnej | "sanitary sewer" / "sewer" |
 
-So 832 is a copy of 816.
+That is 4 words, so 832 is a copy of 816.
+
+Example of the second limit: inquiries 1322 and 1323 from the same deputy differ in these words:
+
+| in inquiry 1322 | in inquiry 1323 | all words | plain words |
+|---|---|---|---|
+| drogi | dróg | 1 | 0 (only the ending is different: "road" / "roads") |
+| miejscowości Stare Rzewuski | miejscowościach Wólka Łysowska i Zawady | 5 | 1 ("i", which means "and") |
+
+That is 6 words, too many for the first limit. But only 1 of them is a plain word, so 1323 is a copy of 1322.
+
+We find names, numbers and endings with simple rules, without a dictionary or a language model:
+
+- a **name** is a word that starts with a capital letter;
+- a **number** is a word with a digit in it, for example the road number "250118W";
+- two words differ **only in the ending** when they are the same after we replace Polish letters (ó → o) and cut the ending. "Drogi" and "dróg" both become "drog".
 
 ### 4. Group copies around originals
 
@@ -62,9 +80,11 @@ We go through the inquiries in order of their numbers. We compare each one **onl
 
 So the original is always the inquiry with the lowest number in its group. Comparing only with originals stops "chains". Without this rule, A would be similar to B, B to C, and C to D. In the end, one group would hold inquiries that have little in common with the first one.
 
-## What the limit of 4 words means
+## How we chose the limits
 
-We chose the limit by looking at pairs from term 10:
+### 4 words
+
+We looked at pairs from term 10:
 
 | words that differ | what it usually is |
 |---|---|
@@ -73,6 +93,25 @@ We chose the limit by looking at pairs from term 10:
 | 5 or more | most often a different investment, written from the same template |
 
 The range 3–4 is a grey area. If you want to be more strict, lower the limit to 2.
+
+### 2 plain words
+
+One name can have many words. When "Ministerstwo Aktywów Państwowych" changes to "Ministerstwo Rodziny, Pracy i Polityki Społecznej", the question is the same, but 5 words are different.
+
+A higher limit of all words does not help, because it also lets in other topics. We compared the rules on term 10 in December 2026:
+
+| rule | copies: written questions | copies: interpellations | copies about a different topic |
+|---|---|---|---|
+| 4 words | 664 | 2620 | 2.6% |
+| 6 words | 795 | 2784 | 9.5% |
+| 10 words | 979 | 2959 | 21.1% |
+| **4 words or 2 plain words** | 747 | 2827 | 2.1% |
+| 4 words or 3 plain words | 812 | 2868 | 2.9% |
+| 4 words or 4 plain words | 883 | 2928 | 9.0% |
+
+An inquiry with several authors counts once for each of them. The last column is an estimate: we compared the topics in the titles (a road, a school, a sewer) of the written questions of one deputy, the one with id 243.
+
+3 plain words is a grey area, because a different topic can fit in it. When "infrastruktura drogowa" ("roads") changes to "infrastruktura edukacyjna" ("education"), the word can be in the text in two forms ("drogowej" and "drogową"). That is 2 plain words, and the name of the county is the third. If you want to find more copies, raise the limit to 3.
 
 ## Where the result is
 
@@ -84,7 +123,7 @@ The table `derived.inquiry_duplicates` (in dbt: the view `staging.stg_sejm__inqu
 | `num`, `deputy_id`, `receipt_date` | inquiry number, deputy, receipt date |
 | `is_duplicate` | `true` when the inquiry is a copy |
 | `original_num` | number of the original (for an original, its own number) |
-| `edit_words` | how many words differ between the copy and the original (empty for originals) |
+| `edit_words` | how many words differ between the copy and the original, with names and numbers (empty for originals). If it is more than 4, the inquiry is a copy because of the limit of plain words |
 | `cluster_size` | how many inquiries are in the group: the original and its copies |
 | `max_similarity` | the highest cosine similarity to another inquiry from the same deputy and day |
 | `has_text` | `false` when the inquiry has no body yet; we do not compare such inquiries |
@@ -101,16 +140,19 @@ GROUP BY 1, 2, 3;
 
 ## How to change the limits
 
-You set both limits in the config of the `derived/inquiry_duplicates` asset in Dagster. You do not need to change the code:
+You set the limits in the config of the `derived/inquiry_duplicates` asset in Dagster. You do not need to change the code:
 
 - `max_edit_words` (default 4): how many words can be different in a copy;
+- `max_plain_words` (default 2): how many words can be different when we skip names, numbers and word endings;
 - `similarity_threshold` (default 0.8): the filter from step 2.
 
 The asset runs separately for each term. Every run replaces the old results for that term.
 
 ## Limits of this method
 
-- It looks at the **text, not the meaning**. Changing "drogowej" ("road") to "edukacyjnej" ("education") is one word, the same as changing the name of a municipality. So with the limit of 4, a few copies are really about a different topic.
+- It looks at the **text, not the meaning**. Changing "drogowej" ("road") to "edukacyjnej" ("education") is one word, the same as changing the name of a municipality. So a few copies are really about a different topic.
+- **A name can be the topic.** The same question about two different funds is a copy.
+- **The rules for names and endings are simple.** Some names have no capital letter, for example counties ("siedleckim"), so they count as plain words and we can miss a copy. The first word of a sentence counts as a name. When more than the ending changes ("droga" → "drodze"), we see two different words.
 - Inquiries rewritten in other words (the same topic, different sentences) are **not** marked as copies.
 - Inquiries from different days are never copies of each other, even when they are identical.
 
