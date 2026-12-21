@@ -1,18 +1,20 @@
 """Near-duplicate detection for interpellations and written questions, per deputy and day.
 
-Deputies file templated inquiries in bulk - the same text with only a municipality, a sports
-federation or a contract number swapped. A document is a copy when the same deputy filed a
-*nearly identical* text on the same receipt date: comparing word by word, at most a handful
-of words differ.
+Deputies file templated inquiries in bulk - the same letter with only a municipality, a sports
+federation or a contract number swapped, which could have been sent once, with a list. A
+document is a copy when the same deputy filed a *nearly identical* text on the same receipt
+date: comparing word by word, at most a tenth of it is changed.
 
-Cosine similarity alone is not enough for that. A long shared boilerplate (e.g. a paragraph
-on the Polski Ład programme) keeps the cosine above 0.9 even when the investment the question
-is about is entirely different, and chaining such pairs transitively merged hundreds of
-unrelated questions into one cluster. So:
+Cosine similarity alone is not enough for that. Between 0.8 and 0.9 there are both copies and
+different letters: a long name swapped in every paragraph lowers it as much as another question
+does. And chaining similar pairs transitively merged hundreds of unrelated questions into one
+cluster. So:
 
 1. cosine (TF, no IDF) is only a cheap candidate filter;
-2. the decision is a word-level diff: the number of words in the *distinct* edits between
-   the two texts (a name swapped in five places counts once) must not exceed `max_edit_words`;
+2. the decision is a word-level diff: the words in the *distinct* edits between the two texts
+   (a name swapped in five places counts once) are at most `max_edit_share` of the longer one.
+   A share, because in a letter of 300 words another village and county and some rewording
+   ("budowy" -> "modernizacji") easily make 10 words, and it is still the same letter;
 3. clustering is leader-based, not transitive: documents are visited in `num` order and each
    one is compared with the originals (cluster leaders) found so far, never with other
    copies, so a cluster cannot drift away from its original.
@@ -32,15 +34,15 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 from sejm.derived.inquiry_texts import InquiryDocKind
 
-# Candidate filter only - pairs below it are never diffed. Copies found by the word diff sit
-# well above it (a few words changed in a text of hundreds).
-DEFAULT_SIMILARITY_THRESHOLD = 0.8
+# Candidate filter only - pairs below it are never diffed. No copy is lost to it: in term 10
+# the least similar pair within the limit below is at 0.79.
+DEFAULT_SIMILARITY_THRESHOLD = 0.75
 
-# Calibrated on term-10 written questions. 1-2 words: almost only a place / institution name
-# swapped. 3-4: a name swap plus small rewording ("ile środków" -> "jakie środki"), sometimes
-# already a different subject ("infrastruktury drogowej" -> "edukacyjnej"). 5+: mostly
-# different investments built on the same template.
-DEFAULT_MAX_EDIT_WORDS = 4
+# Calibrated on term 10. Up to it the letter is the same, about another place, institution or
+# investment ("drogi" -> "kanalizacji"). Above it come short letters that share a template and
+# ask about something else: "ograniczenia outsourcingu w instytucjach publicznych" ->
+# "obniżenia stawki podatku VAT" is 10 of 98 words.
+DEFAULT_MAX_EDIT_SHARE = 0.1
 
 GROUP_KEYS = ["kind", "term", "deputy_id", "receipt_date"]
 
@@ -86,7 +88,7 @@ def prepare_documents(raw: pl.DataFrame, kind: InquiryDocKind) -> pl.DataFrame:
 def explode_authors(docs: pl.DataFrame) -> pl.DataFrame:
     """One row per (inquiry, author)."""
     return (
-        docs.explode("from")
+        docs.explode("from", empty_as_null=True)
         .rename({"from": "deputy_id"})
         .filter(pl.col("deputy_id").is_not_null())
         .with_columns(pl.col("deputy_id").cast(pl.Int64))
@@ -115,7 +117,7 @@ def edit_words(a: list[str], b: list[str]) -> int:
 
 
 def _cluster_group(
-    docs: list[str], similarity_threshold: float, max_edit_words: int
+    docs: list[str], similarity_threshold: float, max_edit_share: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """For one group's documents, ordered by num: index of each one's original (itself for
     originals), words edited relative to it (-1 for originals) and max cosine to any other
@@ -143,10 +145,11 @@ def _cluster_group(
         candidates = [
             leader for leader in leaders if similarity[leader] >= similarity_threshold
         ]
-        # Most similar original first; the first one within the edit budget wins.
+        # Most similar original first; the first one within the limit wins.
         for leader in sorted(candidates, key=lambda c: -similarity[c]):
             words = edit_words(tokens[leader], tokens[i])
-            if words <= max_edit_words:
+            longer = max(len(tokens[leader]), len(tokens[i]))
+            if words / longer <= max_edit_share:
                 original[i] = leader
                 edits[i] = words
                 break
@@ -158,7 +161,7 @@ def _cluster_group(
 def flag_duplicates(
     authored: pl.DataFrame,
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
-    max_edit_words: int = DEFAULT_MAX_EDIT_WORDS,
+    max_edit_share: float = DEFAULT_MAX_EDIT_SHARE,
 ) -> pl.DataFrame:
     """Add cluster_size, original_num, is_duplicate, edit_words and max_similarity to
     (inquiry, author) rows."""
@@ -170,7 +173,7 @@ def flag_duplicates(
     for group in comparable.partition_by(GROUP_KEYS, maintain_order=False):
         group = group.sort("num")
         original, edits, max_similarity = _cluster_group(
-            group["doc"].to_list(), similarity_threshold, max_edit_words
+            group["doc"].to_list(), similarity_threshold, max_edit_share
         )
         nums = group["num"].to_numpy()
         flagged.append(
@@ -213,11 +216,11 @@ def find_inquiry_duplicates(
     raw: pl.DataFrame,
     kind: InquiryDocKind,
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
-    max_edit_words: int = DEFAULT_MAX_EDIT_WORDS,
+    max_edit_share: float = DEFAULT_MAX_EDIT_SHARE,
 ) -> pl.DataFrame:
     """Raw inquiries of one kind -> duplicate flags per (inquiry, author)."""
     return flag_duplicates(
         explode_authors(prepare_documents(raw, kind)),
         similarity_threshold,
-        max_edit_words,
+        max_edit_share,
     )

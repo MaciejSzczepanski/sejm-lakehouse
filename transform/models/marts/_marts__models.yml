@@ -1223,8 +1223,9 @@ models:
         description: Profession of the deputy as the API gives it, e.g. samorządowiec.
       - name: is_duplicate
         description: >
-          A templated copy - the same author filed a nearly identical text the same day
-          (stg_sejm__inquiry_duplicates); false for originals and for inquiries not compared yet.
+          A templated copy - the same author filed a nearly identical text the same day, maybe
+          about another place, institution or investment (stg_sejm__inquiry_duplicates); false for
+          originals and for inquiries not compared yet.
         data_tests: [not_null]
       - name: original_inquiry_number
         description: >

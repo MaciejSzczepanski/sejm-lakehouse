@@ -4,7 +4,7 @@ import polars as pl
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import DuckLakeResource
 from sejm.derived.inquiry_duplicates import (
-    DEFAULT_MAX_EDIT_WORDS,
+    DEFAULT_MAX_EDIT_SHARE,
     DEFAULT_SIMILARITY_THRESHOLD,
     GROUP_KEYS,
     find_inquiry_duplicates,
@@ -21,8 +21,8 @@ _RAW_SOURCES: dict[InquiryDocKind, str] = {
 class InquiryDuplicatesConfig(dg.Config):
     # Cosine pre-filter: only pairs at or above it are diffed word by word.
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD
-    # A copy differs from its original by at most this many words (distinct edits).
-    max_edit_words: int = DEFAULT_MAX_EDIT_WORDS
+    # A copy has at most this share of its words changed from the original (distinct edits).
+    max_edit_share: float = DEFAULT_MAX_EDIT_SHARE
 
 
 def _load_bodies(
@@ -110,8 +110,8 @@ def inquiry_duplicates(
     lake: DuckLakeResource,
 ) -> pl.DataFrame | None:
     """Near-duplicate flags per (inquiry, author): same deputy, same receipt date, title + body
-    differing from the original by at most `max_edit_words` words. Interpellations and written
-    questions are compared separately."""
+    with at most `max_edit_share` of the words changed from the original. Interpellations and
+    written questions are compared separately."""
     term = int(context.partition_key)
 
     # One kind at a time, so only one corpus of parsed texts is held in memory.
@@ -125,7 +125,7 @@ def inquiry_duplicates(
             raw,
             kind,
             similarity_threshold=config.similarity_threshold,
-            max_edit_words=config.max_edit_words,
+            max_edit_share=config.max_edit_share,
         )
         compared_groups = (
             flagged.filter(pl.col("max_similarity").is_not_null())
@@ -146,7 +146,7 @@ def inquiry_duplicates(
     context.add_output_metadata(
         {
             "similarity_threshold": config.similarity_threshold,
-            "max_edit_words": config.max_edit_words,
+            "max_edit_share": config.max_edit_share,
             "duplicate_share": int(result["is_duplicate"].sum()) / result.height,
         }
     )

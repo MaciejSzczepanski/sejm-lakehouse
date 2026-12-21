@@ -1243,7 +1243,7 @@ models:
       - name: is_duplicate
         description: >
           A copy: the same author filed a nearly identical text the same day, under
-          original_inquiry_number.
+          original_inquiry_number, maybe about another place, institution or investment.
         data_tests: [not_null]
       - name: edit_words
         description: >
