@@ -1,4 +1,4 @@
-"""Which inquiries are copies. The texts are shortened from written questions of term 10."""
+"""Which inquiries are copies. The texts are shortened from inquiries of term 10."""
 
 from datetime import date
 from typing import Any
@@ -7,7 +7,6 @@ import polars as pl
 import pytest
 
 from sejm.derived.inquiry_duplicates import (
-    DEFAULT_MAX_EDIT_WORDS,
     DEFAULT_SIMILARITY_THRESHOLD,
     edit_words,
     find_inquiry_duplicates,
@@ -37,11 +36,27 @@ def letter(task: str, infrastructure: str = "drogową") -> str:
     )
 
 
+def promise_letter(promise: str) -> str:
+    """A question about one election promise: little text besides the promise itself."""
+    return (
+        "W sobotę 9 września 2023 roku odbyła się konwencja programowa, na której "
+        "zapowiedziano realizację 100 konkretów na pierwsze 100 dni rządów. Niestety do dnia "
+        "dzisiejszego obiecane rozwiązania nie zostały wprowadzone w życie.\n"
+        f"Na jakim etapie jest realizacja obietnicy „{promise}”? Kiedy obietnica zostanie "
+        "wprowadzona w życie?"
+    )
+
+
+def numbered(words: int, changed: int = 0) -> str:
+    """So many different words, the first `changed` of them replaced."""
+    return " ".join(f"{'inne' if n < changed else 'słowo'}{n}" for n in range(words))
+
+
 def inquiry(num: int, title: str, text: str | None, **fields: Any) -> dict[str, Any]:
     return {
         "num": num,
         "term": 10,
-        "title": f"Zapytanie w sprawie {title}",
+        "title": title,
         "receipt_date": DAY,
         "from": ["243"],
         "text": text,
@@ -61,33 +76,38 @@ def originals(*inquiries: dict[str, Any], **limits: Any) -> dict[int, int]:
 
 
 @pytest.mark.parametrize(
-    ("old", "new", "words", "plain_words"),
+    ("old", "new", "words"),
     [
-        pytest.param("gminy Rząśnik", "gminy Kosów Lacki", 2, 0, id="name"),
-        pytest.param("nr MS/4877/DLPK", "nr MS/4876/DLPK", 1, 0, id="number"),
-        pytest.param("przebudowy drogi", "przebudowy dróg", 1, 0, id="ending"),
-        pytest.param("sieci drogowej", "sieci wodnej", 1, 1, id="subject"),
-        pytest.param(
-            "powiecie siedleckim", "powiecie mińskim", 1, 1, id="lower-case name"
-        ),
-        pytest.param(
-            "Lelis, gmina Lelis", "Ruda, gmina Ruda", 1, 0, id="repeated change"
-        ),
-        pytest.param(
-            "Budowa drogi: budowa",
-            "Naprawa drogi: naprawa",
-            1,
-            1,
-            id="capitalised in one place only",
-        ),
+        pytest.param("gminy Rząśnik", "gminy Kosów Lacki", 2, id="longer name"),
+        pytest.param("sieci wodnej w gminie", "sieci w gminie", 1, id="dropped word"),
+        pytest.param("Lelis, gmina Lelis", "Ruda, gmina Ruda", 1, id="repeated change"),
+        pytest.param("Droga i droga", "Ulica i ulica", 1, id="capital letter"),
     ],
 )
-def test_words_of_an_edit(old: str, new: str, words: int, plain_words: int):
-    assert edit_words(tokenize(old), tokenize(new)) == (words, plain_words)
+def test_words_of_an_edit(old: str, new: str, words: int):
+    assert edit_words(tokenize(old), tokenize(new)) == words
 
 
-def test_a_long_name_makes_a_copy():
-    roads = (
+@pytest.mark.parametrize(
+    ("old", "new", "is_copy"),
+    [
+        pytest.param(numbered(100), numbered(100, changed=10), True, id="a tenth"),
+        pytest.param(numbered(100), numbered(100, changed=11), False, id="more"),
+        pytest.param(numbered(50), numbered(50, changed=10), False, id="short text"),
+        pytest.param(numbered(300), numbered(300, changed=30), True, id="long text"),
+        pytest.param(numbered(90), numbered(100), True, id="words added"),
+        pytest.param(numbered(100), numbered(90), True, id="words dropped"),
+    ],
+)
+def test_the_limit_is_a_share_of_the_longer_text(old: str, new: str, is_copy: bool):
+    found = find(inquiry(1, "", old), inquiry(2, "", new))
+    # Similar enough to be compared word by word: the limit decides, not the filter.
+    assert found["max_similarity"].min() >= DEFAULT_SIMILARITY_THRESHOLD
+    assert found["is_duplicate"].to_list() == [False, is_copy]
+
+
+def test_the_same_letter_about_another_place_or_investment_is_a_copy():
+    found = find(
         inquiry(
             1322,
             "przebudowy drogi w miejscowości Stare Rzewuski",
@@ -98,29 +118,34 @@ def test_a_long_name_makes_a_copy():
             "przebudowy dróg w miejscowościach Wólka Łysowska i Zawady",
             letter("Przebudowa dróg w miejscowościach Wólka Łysowska i Zawady"),
         ),
-    )
-    found = find(*roads)
-    assert found["original_num"].to_list() == [1322, 1322]
-    assert found["is_duplicate"].to_list() == [False, True]
-    assert found["cluster_size"].to_list() == [2, 2]
-    # The name is counted here, and it alone is over the limit of all words.
-    assert found["edit_words"].to_list() == [None, 6]
-    assert DEFAULT_MAX_EDIT_WORDS < 6
-    assert originals(*roads, max_plain_words=0) == {1322: 1322, 1323: 1323}
-
-
-def test_another_subject_on_the_same_template_is_an_original():
-    found = find(
-        inquiry(1, "przebudowy drogi w Rzewuskach", letter("Przebudowa drogi")),
         inquiry(
-            2,
-            "budowy świetlicy wiejskiej w Zawadach",
-            letter("Budowa świetlicy wiejskiej", "kulturalną"),
+            1328,
+            "budowy kanalizacji w gminie Wiśniew",
+            letter("Budowa kanalizacji w gminie Wiśniew", "kanalizacyjną"),
         ),
     )
-    # Similar enough to be compared word by word.
+    assert found["original_num"].to_list() == [1322, 1322, 1322]
+    assert found["is_duplicate"].to_list() == [False, True, True]
+    assert found["cluster_size"].to_list() == [3, 3, 3]
+    assert found["edit_words"].to_list() == [None, 6, 8]
+
+
+def test_another_question_on_a_short_template_is_an_original():
+    found = find(
+        inquiry(
+            2172,
+            "ograniczenia outsourcingu w instytucjach publicznych",
+            promise_letter("Ograniczymy outsourcing w instytucjach publicznych"),
+        ),
+        inquiry(
+            2178,
+            "obniżenia stawki podatku VAT",
+            promise_letter("Obniżymy stawkę podatku VAT"),
+        ),
+    )
+    # Similar enough to be compared word by word: the limit decides, not the filter.
     assert found["max_similarity"].min() >= DEFAULT_SIMILARITY_THRESHOLD
-    assert found["original_num"].to_list() == [1, 2]
+    assert found["original_num"].to_list() == [2172, 2178]
 
 
 def test_a_copy_of_a_copy_only_is_an_original():
@@ -139,10 +164,11 @@ def test_a_copy_of_a_copy_only_is_an_original():
         inquiry(num, "przebudowy drogi", text)
         for num, text in enumerate((first, second, third), start=1)
     ]
-    assert originals(*inquiries) == {1: 1, 2: 1, 3: 3}
-    assert originals(*inquiries[1:]) == {2: 2, 3: 2}
+    # Of about 120 words 3 are changed each time.
+    assert originals(*inquiries, max_edit_share=0.03) == {1: 1, 2: 1, 3: 3}
+    assert originals(*inquiries[1:], max_edit_share=0.03) == {2: 2, 3: 2}
     # 3 is similar enough to 1 to be compared with it: the limit sets them apart.
-    assert originals(*inquiries, max_edit_words=6) == {1: 1, 2: 1, 3: 1}
+    assert originals(*inquiries, max_edit_share=0.06) == {1: 1, 2: 1, 3: 1}
 
 
 def test_only_inquiries_of_one_deputy_and_day_are_compared():

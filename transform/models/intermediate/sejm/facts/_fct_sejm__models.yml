@@ -741,8 +741,9 @@ models:
         description: The inquiry has more than one author.
       - name: is_duplicate
         description: >
-          A templated copy - the same author filed a nearly identical text the same day
-          (stg_sejm__inquiry_duplicates); false for originals and for inquiries not compared yet.
+          A templated copy - the same author filed a nearly identical text the same day, maybe
+          about another place, institution or investment (stg_sejm__inquiry_duplicates); false for
+          originals and for inquiries not compared yet.
         data_tests: [not_null]
       - name: original_inquiry_number
         description: >
@@ -754,8 +755,8 @@ models:
           are no copies, NULL when not compared yet.
       - name: duplicate_edit_words
         description: >
-          Words changed relative to the original, names and numbers included, a repeated change
-          counted once; NULL when not a copy.
+          Words changed relative to the original, a repeated change counted once; NULL when not
+          a copy.
       - name: is_inquiry_row
         description: One row per inquiry (its first author).
         data_tests: [not_null]

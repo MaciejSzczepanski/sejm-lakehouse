@@ -1243,12 +1243,12 @@ models:
       - name: is_duplicate
         description: >
           A copy: the same author filed a nearly identical text the same day, under
-          original_inquiry_number.
+          original_inquiry_number, maybe about another place, institution or investment.
         data_tests: [not_null]
       - name: edit_words
         description: >
-          Words changed relative to the original, names and numbers included, a repeated change
-          counted once; NULL when not a copy.
+          Words changed relative to the original, a repeated change counted once; NULL when not
+          a copy.
       - name: max_similarity
         description: >
           Highest cosine similarity to another inquiry of the author of the same kind and day;
