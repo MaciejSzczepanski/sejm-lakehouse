@@ -500,8 +500,7 @@ models:
   - name: stg_sejm__interpellations
     description: >
       Grain: (term, interpellation_number); PK inquiry_key.
-      Interpellations, one row per term and number: the latest version (raw.interpellations
-      gets a row per change).
+      Interpellations, one row per term and number, as the API had them at the last load.
     columns:
       - name: inquiry_key
         description: Key shared by interpellations and written questions (kind, term, number).
@@ -530,9 +529,10 @@ models:
         description: Last change of the inquiry in the API (lastModified), e.g. a new reply.
       - name: answer_delayed_days
         description: >
-          Days the answer is overdue, the most among the recipients; a recipient who answered or
-          still has time counts as 0. As the API counted it on the day of the load: it grows
-          without a change of modified_at, so fct_sejm__inquiries counts it again.
+          Days the answer is overdue, the most among the recipients: past the 21 days from the
+          day the inquiry was sent. A recipient who answered or still has time counts as 0, and so
+          does an inquiry closed without an answer. As the API counted it when loaded; in the
+          morning it gives the state of the day before. It grows without a change of modified_at.
       - name: author_ids
         description: JSON array of authors' deputy ids (as strings).
       - name: recipients
@@ -540,8 +540,7 @@ models:
       - name: recipient_details
         description: >
           JSON array with each recipient's name, the day the inquiry was sent to it and the
-          answer's delay: [{name, sent, answerDelayedDays}]. The delay is of the day of the load,
-          as answer_delayed_days.
+          answer's delay: [{name, sent, answerDelayedDays}].
       - name: replies
         description: >
           JSON array of the replies (from, receiptDate, prolongation, links, attachments); a
@@ -553,16 +552,14 @@ models:
           repeated. Written questions have no such field.
       - name: links
         description: JSON array of links {rel, href} to the inquiry's page and its text.
-      - name: body_html
-        description: Text of the interpellation (HTML), NULL while the API has no body.
       - name: loaded_at
-        description: When this version of the inquiry was loaded into the raw table (_loaded_at).
+        description: When the row was loaded into the raw table (_loaded_at), the same for the whole term.
 
   - name: stg_sejm__written_questions
     description: >
       Grain: (term, written_question_number); PK inquiry_key.
-      Written questions (zapytania pisemne), one row per term and number: the latest version
-      (raw.written_questions gets a row per change).
+      Written questions (zapytania pisemne), one row per term and number, as the API had them
+      at the last load.
     columns:
       - name: inquiry_key
         description: Key shared by interpellations and written questions (kind, term, number).
@@ -588,9 +585,10 @@ models:
         description: Last change of the inquiry in the API (lastModified), e.g. a new reply.
       - name: answer_delayed_days
         description: >
-          Days the answer is overdue, the most among the recipients; a recipient who answered or
-          still has time counts as 0. As the API counted it on the day of the load: it grows
-          without a change of modified_at, so fct_sejm__inquiries counts it again.
+          Days the answer is overdue, the most among the recipients: past the 21 days from the
+          day the inquiry was sent. A recipient who answered or still has time counts as 0, and so
+          does an inquiry closed without an answer. As the API counted it when loaded; in the
+          morning it gives the state of the day before. It grows without a change of modified_at.
       - name: author_ids
         description: JSON array of authors' deputy ids (as strings).
       - name: recipients
@@ -598,18 +596,15 @@ models:
       - name: recipient_details
         description: >
           JSON array with each recipient's name, the day the inquiry was sent to it and the
-          answer's delay: [{name, sent, answerDelayedDays}]. The delay is of the day of the load,
-          as answer_delayed_days.
+          answer's delay: [{name, sent, answerDelayedDays}].
       - name: replies
         description: >
           JSON array of the replies (from, receiptDate, prolongation, links, attachments); a
           prolongation asks for more time and is not an answer.
       - name: links
         description: JSON array of links {rel, href} to the inquiry's page and its text.
-      - name: body_html
-        description: Text of the question (HTML), NULL while the API has no body.
       - name: loaded_at
-        description: When this version of the inquiry was loaded into the raw table (_loaded_at).
+        description: When the row was loaded into the raw table (_loaded_at), the same for the whole term.
 
   - name: stg_sejm__bilateral_groups
     description: >

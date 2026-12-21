@@ -1,6 +1,5 @@
--- Text of interpellations and written questions parsed from the body HTML (stg_sejm__
--- interpellations / stg_sejm__written_questions body_html), a paragraph per line. Inquiries
--- the API has no body for yet have no row.
+-- Text of interpellations and written questions parsed from the body HTML (raw.inquiry_bodies),
+-- a paragraph per line. Inquiries the API has no body for yet have no row.
 with source as (
     select * from {{ source('derived', 'inquiry_texts') }}
 )

@@ -11,7 +11,7 @@ from sejm.derived.inquiry_duplicates import (
 )
 from sejm.derived.inquiry_texts import InquiryDocKind, build_texts
 
-# kind -> raw table
+# kind -> raw table of its listing
 _RAW_SOURCES: dict[InquiryDocKind, str] = {
     "interpellation": "interpellations",
     "written_question": "written_questions",
@@ -25,33 +25,17 @@ class InquiryDuplicatesConfig(dg.Config):
     max_edit_words: int = DEFAULT_MAX_EDIT_WORDS
 
 
-_RAW_DEPS = [dg.AssetKey(["raw", table]) for table in _RAW_SOURCES.values()]
-
-
-def _latest_versions(kind: InquiryDocKind, columns: str) -> str:
-    """The raw tables are appended a new version of an inquiry on every change: the latest
-    version of each inquiry of the term ($term), as stg_sejm__interpellations picks it."""
-    return f"""
-SELECT DISTINCT ON (num) {columns}
-FROM raw.{_RAW_SOURCES[kind]}
-WHERE term = $term
-ORDER BY num, last_modified DESC, _loaded_at DESC
-"""
-
-
 def _load_bodies(
     lake: DuckLakeResource, kind: InquiryDocKind, term: int
 ) -> pl.DataFrame:
-    """Body HTML of one kind and term. Going through the IO manager's load_input would
-    `select *`, pulling the replies/links/recipient_details JSON for every row as well."""
-    query = f"""
-WITH latest AS ({_latest_versions(kind, "term, num, text_raw")})
-SELECT term, num, text_raw
-FROM latest
-WHERE text_raw IS NOT NULL
+    """Body HTML of one kind and term."""
+    query = """
+SELECT term, num, body_html
+FROM raw.inquiry_bodies
+WHERE kind = $kind AND term = $term
 """
     with lake.connect() as con:
-        return con.sql(query, params={"term": term}).pl()
+        return con.sql(query, params={"term": term, "kind": kind}).pl()
 
 
 def _load_documents(
@@ -59,7 +43,6 @@ def _load_documents(
 ) -> pl.DataFrame:
     """Only the columns the comparison needs: the listing's, with the parsed text."""
     query = f"""
-WITH latest AS ({_latest_versions(kind, 'term, num, title, receipt_date, "from"')})
 SELECT
     r.num,
     r.term,
@@ -67,9 +50,10 @@ SELECT
     r.receipt_date,
     from_json(r."from", '["VARCHAR"]') AS "from",
     t.text
-FROM latest AS r
+FROM raw.{_RAW_SOURCES[kind]} AS r
 LEFT JOIN derived.inquiry_texts AS t
     ON t.kind = $kind AND r.term = t.term AND r.num = t.num
+WHERE r.term = $term
 """
     with lake.connect() as con:
         return con.sql(query, params={"term": term, "kind": kind}).pl()
@@ -81,7 +65,7 @@ LEFT JOIN derived.inquiry_texts AS t
     group_name="inquiries",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
-    deps=_RAW_DEPS,
+    deps=[dg.AssetKey(["raw", "inquiry_bodies"])],
 )
 def inquiry_texts(
     context: dg.AssetExecutionContext, lake: DuckLakeResource
@@ -115,7 +99,10 @@ def inquiry_texts(
     group_name="inquiries",
     partitions_def=term_partition,
     io_manager_key="lake_io_manager",
-    deps=[*_RAW_DEPS, inquiry_texts],
+    deps=[
+        *(dg.AssetKey(["raw", table]) for table in _RAW_SOURCES.values()),
+        inquiry_texts,
+    ],
 )
 def inquiry_duplicates(
     context: dg.AssetExecutionContext,
