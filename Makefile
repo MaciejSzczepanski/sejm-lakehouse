@@ -15,8 +15,8 @@ COMPOSE  := ENV_FILE=$(ENV_FILE) HOST_UID=$(HOST_UID) HOST_GID=$(HOST_GID) \
 MIGRATE  := $(COMPOSE) run --rm migrate python -m sejm.lake.migrate
 # Host-side tools (dbt, lake-sql, app) use the local venv against the published
 # Postgres port; the env file's DUCKLAKE_PG_HOST/PORT are the host-side values. They are for
-# dev: a server has no uv, and there dbt runs only through Dagster (full_refresh in the run
-# config rebuilds incremental models).
+# dev: a server has no uv, so there lake-sql runs in a container and dbt only through Dagster
+# (full_refresh in the run config rebuilds incremental models).
 HOST_PY  := PYTHONPATH=src uv run --env-file $(ENV_FILE) python
 DBT      := DBT_PROJECT_DIR=transform DBT_PROFILES_DIR=transform uv run --env-file $(ENV_FILE) dbt
 
@@ -86,7 +86,7 @@ help: ## Show this help: targets, variables and examples
 	@echo
 
 env-check:
-	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) missing - cp .env.example $(ENV_FILE)"; exit 1; }
+	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) missing - cp .env.example $(ENV_FILE), or set APP_ENV=prod on the server"; exit 1; }
 	@# Host tools write where DUCKLAKE_DATA_PATH says, containers write to ./data/ducklake
 	@# mounted at that path: anything else would split the lake in two.
 	@grep -q "^DUCKLAKE_DATA_PATH=[\"']\?$(CURDIR)/data/ducklake/\?[\"']\?$$" $(ENV_FILE) || { \
@@ -153,10 +153,23 @@ db-current: env-check ## Last applied lake migration
 db-history: env-check ## Lake migrations, applied or pending
 	$(MIGRATE) history
 
+# $(1): the python that renders the statements attaching the lake. They carry the password, so
+# they go through a pipe, not a file or an argument. The duckdb of the duckdb-cli package is a
+# Python wrapper that closes inherited descriptors: hence the shell's own, by its /proc path,
+# instead of a plain `-init <(...)`.
+lake_cli = bash -c 'exec 3< <($(1) -c "from utils.db import lake_init_sql; \
+	print(\"INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;\"); \
+	print(\";\n\".join(lake_init_sql()) + \";\")"); duckdb -init /proc/$$$$/fd/3'
+
 lake-sql: env-check ## Interactive duckdb CLI with the lake attached (default catalog)
-	@bash -c 'duckdb -init <($(HOST_PY) -c "from utils.db import lake_init_sql; \
-		print(\"INSTALL ducklake; INSTALL postgres; LOAD ducklake; LOAD postgres;\"); \
-		print(\";\n\".join(lake_init_sql()) + \";\")")'
+ifeq ($(APP_ENV),prod)
+	@# A container of its own, so a deploy that recreates the code server does not end the
+	@# session. --no-deps: a query must not recreate Postgres because its configuration
+	@# changed. -T when SQL is piped in: there is no terminal to attach then.
+	@$(COMPOSE) run --rm --no-deps $$(test -t 0 || echo -T) migrate $(call lake_cli,python)
+else
+	@$(call lake_cli,$(HOST_PY))
+endif
 
 ##@ dbt (transform/)
 
