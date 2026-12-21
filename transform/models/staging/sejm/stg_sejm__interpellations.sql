@@ -1,12 +1,6 @@
--- raw.interpellations is appended: each load adds the inquiries modified since the previous one
--- (a new reply, a prolongation, ...), so an inquiry has a row per version as it was loaded.
--- The latest version wins: the newest last_modified, then the latest load.
+-- raw.interpellations is the API's listing as of the last load: each load replaces the term.
 with source as (
     select * from {{ source('raw', 'interpellations') }}
-),
-
-latest as (
-    {{ dbt_utils.deduplicate('source', 'term, num', 'last_modified desc, _loaded_at desc') }}
 )
 
 select
@@ -29,6 +23,5 @@ select
     replies,
     repeated_interpellation,
     links,
-    text_raw as body_html,
     _loaded_at as loaded_at
-from latest
+from source

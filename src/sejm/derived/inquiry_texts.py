@@ -107,15 +107,14 @@ def parse_inquiry_body(html: str | None) -> str | None:
 def build_texts(raw: pl.DataFrame, kind: InquiryDocKind) -> pl.DataFrame:
     """Inquiries of one kind -> one row per inquiry with text.
 
-    Expects term, num and text_raw (body HTML, NULL while the API has no body); inquiries
-    without text are left out.
+    Expects term, num and body_html; inquiries without text are left out.
     """
     return (
         raw.select(
             pl.lit(kind).alias("kind"),
             pl.col("term").cast(pl.Int64),
             pl.col("num").cast(pl.Int64),
-            pl.col("text_raw")
+            pl.col("body_html")
             .map_elements(parse_inquiry_body, return_dtype=pl.String)
             .alias("text"),
         )
