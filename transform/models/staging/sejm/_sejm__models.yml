@@ -531,7 +531,8 @@ models:
       - name: answer_delayed_days
         description: >
           Days the answer is overdue, the most among the recipients; a recipient who answered or
-          still has time counts as 0.
+          still has time counts as 0. As the API counted it on the day of the load: it grows
+          without a change of modified_at, so fct_sejm__inquiries counts it again.
       - name: author_ids
         description: JSON array of authors' deputy ids (as strings).
       - name: recipients
@@ -539,7 +540,8 @@ models:
       - name: recipient_details
         description: >
           JSON array with each recipient's name, the day the inquiry was sent to it and the
-          answer's delay: [{name, sent, answerDelayedDays}].
+          answer's delay: [{name, sent, answerDelayedDays}]. The delay is of the day of the load,
+          as answer_delayed_days.
       - name: replies
         description: >
           JSON array of the replies (from, receiptDate, prolongation, links, attachments); a
@@ -587,7 +589,8 @@ models:
       - name: answer_delayed_days
         description: >
           Days the answer is overdue, the most among the recipients; a recipient who answered or
-          still has time counts as 0.
+          still has time counts as 0. As the API counted it on the day of the load: it grows
+          without a change of modified_at, so fct_sejm__inquiries counts it again.
       - name: author_ids
         description: JSON array of authors' deputy ids (as strings).
       - name: recipients
@@ -595,7 +598,8 @@ models:
       - name: recipient_details
         description: >
           JSON array with each recipient's name, the day the inquiry was sent to it and the
-          answer's delay: [{name, sent, answerDelayedDays}].
+          answer's delay: [{name, sent, answerDelayedDays}]. The delay is of the day of the load,
+          as answer_delayed_days.
       - name: replies
         description: >
           JSON array of the replies (from, receiptDate, prolongation, links, attachments); a

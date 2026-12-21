@@ -175,7 +175,7 @@ answers = query(
     select kind, count(*) as inquiries,
            avg(is_answered::int) as answered_share,
            median(days_to_first_answer) as median_days,
-           avg((answer_delayed_days > 0)::int) as delayed_share
+           avg((answer_delayed_days > 0)::int) as overdue_share
     from marts.obt_sejm__inquiry
     where term = $1 and is_inquiry_row {kind_filter}
     group by kind
@@ -193,7 +193,12 @@ for col, row in zip(cols, answers.iter_rows(named=True)):
         help=f"Of {fmt_int(row['inquiries'])}.",
     )
     col.metric(f"{label}: median days to answer", fmt_int(row["median_days"]))
-    col.metric(f"{label}: answered late", fmt_pct(row["delayed_share"]))
+    col.metric(
+        f"{label}: overdue",
+        fmt_pct(row["overdue_share"]),
+        help="Still waiting for an answer from a recipient after the 21 days it has. "
+        "An answer that came late does not count.",
+    )
 
 st.subheader("Authors")
 authors = query(
