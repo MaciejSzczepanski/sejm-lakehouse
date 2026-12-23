@@ -1,1 +1,2 @@
 *.ipynb linguist-vendored
+*.sql linguist-detectable=true linguist-language=SQL
