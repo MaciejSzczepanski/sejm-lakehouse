@@ -17,16 +17,10 @@ votes of deputies, 540,000 speaker turns in committees, 130,000 interjections an
 
 ## How it works
 
-```mermaid
-flowchart LR
-    api[Sejm API] --> raw
-    subgraph lake ["DuckLake: Parquet files, catalog in Postgres"]
-        raw["raw<br>as loaded"] --> derived["derived<br>parsed HTML, OCR, duplicates"]
-        raw & derived --> staging --> star["star schema<br>dim_ and fct_"] --> marts["marts<br>obt_ and agg_"]
-    end
-    marts --> app[Streamlit dashboard]
-    marts --> nb[notebooks]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img src="docs/architecture-light.svg" alt="Sejm API to raw and derived, then staging, the star schema and the marts, all in DuckLake; the marts feed the dashboard and the notebooks">
+</picture>
 
 Dagster loads `raw` and `derived` with Python and Polars, then runs dbt for the rest. The
 dashboard covers votes and club discipline, the legislative process, inquiries, speeches and
