@@ -3,7 +3,7 @@
 A data platform for the open data of the Polish Sejm, the lower house of parliament. Every
 morning it loads the Sejm API, models the data in dbt and refreshes a public dashboard.
 
-**[Live dashboard](https://TODO-dashboard-url)** · **[Analyses](#analyses)**
+**[Live dashboard](https://sejm-lakehouse.msdata.site/)** · **[Analyses](#analyses)**
 
 Python · Polars · Dagster · dbt · DuckDB + DuckLake · Postgres · Streamlit · Docker · GitHub Actions
 
