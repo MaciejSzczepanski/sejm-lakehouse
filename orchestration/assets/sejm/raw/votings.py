@@ -5,11 +5,11 @@ from orchestration.assets.sejm.partitions import (
     voting_day_partition,
 )
 from orchestration.resources import SEJM_API_POOL, SejmApiResource
-from src.sejm.ingestion.votings import (
+from sejm.ingestion.votings import (
     fetch_voting_day,
     list_voting_days,
 )
-from src.utils.keys import parse_sitting_day_key
+from utils.keys import parse_sitting_day_key
 
 
 @dg.asset(

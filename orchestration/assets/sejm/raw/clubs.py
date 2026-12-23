@@ -18,8 +18,8 @@ import polars as pl
 
 from orchestration.assets.sejm.partitions import daily_ingestion_partition
 from orchestration.resources import SEJM_API_POOL, SejmApiResource
+from sejm.ingestion.clubs import fetch_club_detailed_members, fetch_clubs
 from sejm.ingestion.config import CURRENT_TERM
-from src.sejm.ingestion.clubs import fetch_club_detailed_members, fetch_clubs
 
 WARSAW_TZ = ZoneInfo("Europe/Warsaw")
 

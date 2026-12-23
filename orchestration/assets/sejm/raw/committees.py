@@ -8,7 +8,7 @@ import polars as pl
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
 from sejm.ingestion.client import SejmApiNotFound  # the class the client raises
-from src.sejm.ingestion.committees import (
+from sejm.ingestion.committees import (
     fetch_committee_details,
     fetch_committee_htmls,
     fetch_committee_members,
@@ -71,24 +71,19 @@ class CommitteeSittingHtmlConfig(dg.Config):
 )
 def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     term = int(context.partition_key)
-    main_committees = fetch_committees_list(
-        sejm_api.client, term=int(context.partition_key)
-    )
+    main_committees = fetch_committees_list(sejm_api.client, term=term)
     sub_committees = [
         committee
         for sublist in main_committees["sub_committees"].unique().to_list()
         if sublist
         for committee in sublist
     ]
-    all_committtees = main_committees["code"].to_list() + sub_committees
+    all_committees = main_committees["code"].to_list() + sub_committees
+    context.log.info(f"fetching the details of {len(all_committees)} committees")
 
-    committees_details = []
-    for c in all_committtees:
-        print(f"starting fetching {c} details")
-        c_details = fetch_committee_details(sejm_api.client, c, term)
-        committees_details.append(c_details)
-        print(c_details)
-        print(f"fetched {c} details\n----------------")
+    committees_details = [
+        fetch_committee_details(sejm_api.client, code, term) for code in all_committees
+    ]
     return pl.concat(committees_details).with_columns(term=pl.lit(term))
 
 
@@ -102,17 +97,15 @@ def committees(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     deps=[committees],
     pool=SEJM_API_POOL,
 )
-def commmittes_sittings(
+def committees_sittings(
     context: dg.AssetExecutionContext,
     sejm_api: SejmApiResource,
     lake: DuckLakeResource,
 ):
     term = int(context.partition_key)
     codes = _committee_codes(lake, term)
-    output = []
-    for c in codes:
-        output.append(fetch_committee_sittings(sejm_api.client, c, term))
-        print(output)
+    context.log.info(f"fetching the sittings of {len(codes)} committees")
+    output = [fetch_committee_sittings(sejm_api.client, code, term) for code in codes]
 
     return (
         pl.concat(output)
@@ -181,9 +174,9 @@ def committees_members(
     metadata={"write_mode": "append", "allow_empty": True},
     # Only the table has to be there - the sittings to fetch are queried below, so loading
     # the partition through the IO manager would be wasted.
-    deps=[commmittes_sittings],
+    deps=[committees_sittings],
 )
-def committe_sitting_html(
+def committee_sitting_html(
     context: dg.AssetExecutionContext,
     config: CommitteeSittingHtmlConfig,
     sejm_api: SejmApiResource,

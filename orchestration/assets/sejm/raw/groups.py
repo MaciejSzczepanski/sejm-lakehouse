@@ -3,7 +3,7 @@ import polars as pl
 
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import SEJM_API_POOL, SejmApiResource
-from src.sejm.ingestion.groups import (
+from sejm.ingestion.groups import (
     get_bilateral_group_details,
     get_bilateral_groups,
 )
@@ -18,7 +18,7 @@ from src.sejm.ingestion.groups import (
     io_manager_key="lake_io_manager",
     pool=SEJM_API_POOL,
 )
-def billateral_groups(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
+def bilateral_groups(context: dg.AssetExecutionContext, sejm_api: SejmApiResource):
     client = sejm_api.client
     term = int(context.partition_key)
     groups = get_bilateral_groups(client=client, term=term)

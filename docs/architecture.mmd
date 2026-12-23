@@ -1,0 +1,15 @@
+%% The diagram of the README, rendered ahead of time: GitHub's own Mermaid renderer can leave
+%% it blank until it is opened in full screen. After a change, render both themes:
+%%   npx -p @mermaid-js/mermaid-cli mmdc -i docs/architecture.mmd -o docs/architecture-light.svg -b transparent -t neutral
+%%   npx -p @mermaid-js/mermaid-cli mmdc -i docs/architecture.mmd -o docs/architecture-dark.svg -b transparent -t dark
+%% Plain SVG text instead of HTML labels: GitHub shows the file as an image, where HTML labels
+%% may not render.
+%%{init: {"htmlLabels": false}}%%
+flowchart LR
+    api[Sejm API] --> raw
+    subgraph lake ["DuckLake: Parquet files, catalog in Postgres"]
+        raw["raw<br>as loaded"] --> derived["derived<br>parsed HTML, OCR, duplicates"]
+        raw & derived --> staging --> star["star schema<br>dim_ and fct_"] --> marts["marts<br>obt_ and agg_"]
+    end
+    marts --> app[Streamlit dashboard]
+    marts --> nb[notebooks]
