@@ -7,7 +7,7 @@ import polars as pl
 from orchestration.assets.sejm.partitions import term_partition
 from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
 from sejm.ingestion.print_pdfs import download_print_files
-from src.sejm.ingestion.prints import (
+from sejm.ingestion.prints import (
     fetch_prints,
     fetch_process_details,
     fetch_processes_list,

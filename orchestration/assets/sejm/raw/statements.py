@@ -15,7 +15,7 @@ from orchestration.assets.sejm.partitions import sitting_day_partition, term_par
 from orchestration.assets.sejm.raw.core import sitting_days
 from orchestration.resources import SEJM_API_POOL, DuckLakeResource, SejmApiResource
 from sejm.ingestion.config import WARSAW_TZ
-from src.sejm.ingestion.statements import fetch_statements_for_day, list_statements
+from sejm.ingestion.statements import fetch_statements_for_day, list_statements
 
 # How long after a day already loaded is still compared with the API.
 RECHECK_DAYS = 14
